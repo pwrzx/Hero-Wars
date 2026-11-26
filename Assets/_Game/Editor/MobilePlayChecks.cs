@@ -44,7 +44,9 @@ public static class MobilePlayChecks
         }
         SessionState.SetBool(Prefix + "Active", true);
         PlayerPrefs.DeleteKey(CampaignConfig.SelectedStageKey);
-        var fixture = new HeroProfile { progressionVersion = 1, powerRank = 4 }; fixture.Repair(HeroCenterCatalog.Load()); fixture.Save();
+        var fixture = new HeroProfile { progressionVersion = 1, powerRank = 4, skin = "skin.fire" };
+        fixture.owned.Add(fixture.skin);
+        fixture.Repair(HeroCenterCatalog.Load()); fixture.Save();
         typeof(TowerGameController).GetField("stageIndex", Private).SetValue(game, 0);
         game.SetPaused(false); game.RestartStage();
         step = assertions = attacks = 0;
@@ -83,7 +85,7 @@ public static class MobilePlayChecks
                 case 3:
                     Click("Resume");
                     Check(!game.Paused && Time.timeScale == 1, "Resume restores simulation time");
-                    SendSwipe(WinningRoom()); attacks++;
+                    SendAttack(WinningRoom(), attacks % 2 == 0); attacks++;
                     typeof(TowerGameController).GetMethod("OnApplicationPause", Private).Invoke(game, new object[] { true });
                     Check(game.Paused, "Backgrounding pauses an in-flight attack");
                     pausedPosition = game.transform.Find("Presentation/Knight").position;
@@ -94,7 +96,7 @@ public static class MobilePlayChecks
                     Click("Resume"); step++; break;
                 case 5:
                     if (game.Busy) return;
-                    if (!game.Run.Complete) { SendSwipe(WinningRoom()); attacks++; return; }
+                    if (!game.Run.Complete) { SendAttack(WinningRoom(), attacks % 2 == 0); attacks++; return; }
                     HeroProfile earned = HeroProfile.Load(HeroCenterCatalog.Load());
                     Check(earned.gold == 2500 + CampaignConfig.GoldReward(0) + 15 * CampaignConfig.DefeatGoldReward(0) &&
                         earned.gems == 150 + CampaignConfig.GemReward(0), "First clear pays exact kill gold and stage rewards");
@@ -140,16 +142,18 @@ public static class MobilePlayChecks
         for (int i = 0; i < enemies.Length; i++) if (!game.Run.IsDefeated(game.Run.TowerIndex, i) && enemies[i] < game.Run.Power) return i;
         throw new Exception("Expected a winning route");
     }
-    private static void SendSwipe(int room)
+    private static void SendAttack(int room, bool tap)
     {
         var input = UnityEngine.Object.FindAnyObjectByType<SwipeAttackInput>();
         Vector2 end = game.EnemyScreenPosition(room);
-        var pointer = new PointerEventData(EventSystem.current) { pointerId = -1, position = end - Vector2.right * Screen.width * 0.4f };
+        var pointer = new PointerEventData(EventSystem.current) { pointerId = -1, position = tap ? end : end - Vector2.right * Screen.width * 0.4f };
         ExecuteEvents.Execute(input.gameObject, pointer, ExecuteEvents.pointerDownHandler);
         pointer.position = end;
-        ExecuteEvents.Execute(input.gameObject, pointer, ExecuteEvents.dragHandler);
+        if (!tap) ExecuteEvents.Execute(input.gameObject, pointer, ExecuteEvents.dragHandler);
+        var hint = GameObject.Find("AimHint").GetComponent<TMPro.TMP_Text>();
+        Check(hint.text.Contains("Victory"), "Aiming previews a winning attack before release");
         ExecuteEvents.Execute(input.gameObject, pointer, ExecuteEvents.pointerUpHandler);
-        Check(game.Busy, "Pointer swipe starts exactly one attack");
+        Check(game.Busy, "Pointer gesture starts exactly one attack");
     }
     private static void Click(string name)
     {
@@ -178,7 +182,7 @@ public static class MobilePlayChecks
         EditorApplication.update -= Tick;
         if (game != null) game.SetPaused(false);
         Restore(); GamePreferences.Apply();
-        string report = error == null ? "PASS: " + assertions + " checks and " + attacks + " real pointer attacks. Pause/resume, background interruption, persistent settings, first-clear rewards, duplicate protection, next-stage unlock, 24-keep journey and stage selection. Original saves and settings restored.\n" : "FAIL: " + error;
+        string report = error == null ? "PASS: " + assertions + " checks and " + attacks + " real pointer attacks alternating taps and swipes with outcome previews. Pause/resume, background interruption, persistent settings, first-clear rewards, duplicate protection, next-stage unlock, 24-keep journey and stage selection. Original saves and settings restored.\n" : "FAIL: " + error;
         File.WriteAllText("Artifacts/MobilePlayValidation.txt", report);
         if (error != null) Debug.LogException(error); else Debug.Log(report);
         if (Application.isPlaying) SceneManager.LoadSceneAsync("HeroCenter");

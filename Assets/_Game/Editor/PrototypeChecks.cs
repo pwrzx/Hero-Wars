@@ -151,8 +151,8 @@ public static class PrototypeChecks
             }
             if (!checkedShortGesture)
             {
-                Vector2 position = playGame.EnemyScreenPosition(0);
-                Check(!playGame.SubmitSwipe(position, position + Vector2.right * 2), "Short taps do not attack");
+                Vector2 position = Vector2.zero;
+                Check(!playGame.SubmitSwipe(position, position + Vector2.right * 2), "Tapping empty space does not attack");
                 checkedShortGesture = true;
             }
             if (!checkedFailure)

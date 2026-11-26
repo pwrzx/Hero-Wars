@@ -1,7 +1,7 @@
 {
   "package": "HeroWars-QA.apk",
-  "bytes": 36306091,
-  "sha256": "063c990374f551467ca33c5fa26edbaeea1203ba9694d9a828d0e0337d552ff6",
+  "bytes": 40758998,
+  "sha256": "412ed5932ad86cb80bea4fe6c6a48cc83b98822de7ca87c4ae20f80ceeff0dfc",
   "libraries": [
     {
       "name": "lib/arm64-v8a/lib_burst_generated.so",

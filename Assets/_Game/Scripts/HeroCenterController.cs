@@ -25,9 +25,13 @@ namespace TowerTrials
         private readonly Dictionary<string, TMP_Text> itemStates = new Dictionary<string, TMP_Text>();
         private HeroProfile profile;
         private RectTransform safe, body, heroRect, inventoryContent, details, modal, modalCard, toast;
-        private readonly RectTransform[] pages = new RectTransform[3];
-        private readonly UnityEngine.UI.Graphic[] navFaces = new UnityEngine.UI.Graphic[3];
-        private readonly TMP_Text[] navLabels = new TMP_Text[3];
+        private const int TrainingPage = 3;
+        private static readonly string[] PageNames = { "Hero Center", "Customize", "Shop", "Training" };
+        private readonly RectTransform[] pages = new RectTransform[PageNames.Length];
+        private readonly UnityEngine.UI.Graphic[] navFaces = new UnityEngine.UI.Graphic[PageNames.Length];
+        private readonly TMP_Text[] navLabels = new TMP_Text[PageNames.Length];
+        private TMP_Text powerTrainingStatus, goldTrainingStatus;
+        private UnityEngine.UI.Button trainPower, trainGold;
         private readonly TMP_Text[] slotLabels = new TMP_Text[3];
         private readonly UnityEngine.UI.Image[] slotIcons = new UnityEngine.UI.Image[3];
         private readonly TMP_Text[] categoryLabels = new TMP_Text[3];
@@ -114,8 +118,8 @@ namespace TowerTrials
             heroRect = Rect("InteractiveHeroPortrait", body, new Vector2(0.01f, 0.33f), new Vector2(0.99f, 1.015f));
             var portrait = heroRect.gameObject.AddComponent<UnityEngine.UI.RawImage>(); portrait.raycastTarget = true;
             preview = heroRect.gameObject.AddComponent<HeroPreview>();
-            for (int i = 0; i < pages.Length; i++) pages[i] = Rect(new[] { "HeroCenter", "Customize", "Shop" }[i], body, Vector2.zero, Vector2.one);
-            BuildHome(); BuildCustomize(); BuildShop(); BuildNavigation();
+            for (int i = 0; i < pages.Length; i++) pages[i] = Rect(PageNames[i].Replace(" ", ""), body, Vector2.zero, Vector2.one);
+            BuildHome(); BuildCustomize(); BuildShop(); BuildTraining(); BuildNavigation();
             modal = Panel("ModalOverlay", safe, Vector2.zero, Vector2.one, new Color(0.015f, 0.025f, 0.05f, 0.94f));
             modal.GetComponent<UnityEngine.UI.Image>().raycastTarget = true;
             modalCard = Panel("ModalCard", modal, new Vector2(0.055f, 0.11f), new Vector2(0.945f, 0.89f), Surface);
@@ -280,30 +284,67 @@ namespace TowerTrials
             Fit(note.rectTransform, Vector2.zero, new Vector2(1, 0.043f));
         }
 
+        private void BuildTraining()
+        {
+            BuildTrainingCard("Power", catalog.Find(profile.weapon).icon, $"Gain {HeroProfile.PowerUpgradePercent}% base power per rank. Takes effect on a fresh attempt.",
+                0.52f, () => UpgradePower(), out powerTrainingStatus, out trainPower);
+            BuildTrainingCard("Gold", catalog.goldIcon, $"Earn {HeroProfile.GoldUpgradePercent}% more gold per rank from kills and first clears. Applies immediately.",
+                0.04f, () => UpgradeGold(), out goldTrainingStatus, out trainGold);
+        }
+
+        private void BuildTrainingCard(string name, Sprite icon, string description, float bottom,
+            UnityEngine.Events.UnityAction upgrade, out TMP_Text status, out UnityEngine.UI.Button button)
+        {
+            var card = Panel(name + "TrainingCard", pages[TrainingPage], new Vector2(0.015f, bottom), new Vector2(0.985f, bottom + 0.435f), Surface);
+            Frame(card, new Color32(79, 105, 126, 255));
+            Icon(name + "Icon", card, icon, new Vector2(0.055f, 0.64f), new Vector2(0.19f, 0.91f));
+            Label("Heading", card, name + " training", 48, White, GameTextRole.Display, new Vector2(0.22f, 0.66f), new Vector2(0.95f, 0.94f));
+            status = Label("RankAndBonus", card, "", 32, Gold, GameTextRole.Number, new Vector2(0.07f, 0.49f), new Vector2(0.94f, 0.65f));
+            Label("Effect", card, description, 29, Muted, GameTextRole.Body, new Vector2(0.07f, 0.29f), new Vector2(0.94f, 0.49f));
+            button = MakeButton("Train" + name + "Rank", card, "", upgrade, true, 32);
+            Fit(button.GetComponent<RectTransform>(), new Vector2(0.07f, 0.055f), new Vector2(0.93f, 0.26f));
+        }
+
+        private void RefreshTraining()
+        {
+            powerTrainingStatus.text = "Rank " + profile.powerRank + "   /   Starting power " + GameUiTheme.Number(profile.CombatStartingPower(catalog));
+            goldTrainingStatus.text = "Rank " + profile.goldRank + "   /   Gold income +" + profile.GoldBonusPercent + "%";
+            SetTrainingOffer(trainPower, profile.powerRank >= HeroProfile.MaxPowerRank, profile.PowerUpgradeCost);
+            SetTrainingOffer(trainGold, profile.goldRank >= HeroProfile.MaxGoldRank, profile.GoldUpgradeCost);
+        }
+
+        private void SetTrainingOffer(UnityEngine.UI.Button button, bool maximum, int cost)
+        {
+            button.interactable = !maximum && profile.gold >= cost;
+            button.GetComponentInChildren<TMP_Text>().text = maximum ? "Maximum rank" : "Train / " + GameUiTheme.Number(cost) + " gold";
+        }
+
         private void BuildNavigation()
         {
             RectTransform nav = Panel("BottomNavigation", safe, Vector2.zero, new Vector2(1, 0), new Color32(8, 19, 34, 255));
             nav.pivot = new Vector2(0.5f, 0); nav.sizeDelta = new Vector2(0, 176); nav.anchoredPosition = Vector2.zero;
             Frame(nav, new Color32(47, 69, 88, 255));
-            string[] names = { "Hero Center", "Customize", "Shop" };
-            Sprite[] icons = { catalog.heroIcon, catalog.armorIcon, catalog.shopIcon };
-            for (int i = 0; i < 3; i++)
+            int[] order = { 0, TrainingPage, 1, 2 };
+            Sprite[] icons = { catalog.heroIcon, catalog.Find(profile.weapon).icon, catalog.armorIcon, catalog.shopIcon };
+            for (int i = 0; i < order.Length; i++)
             {
-                int targetPage = i;
-                var button = MakeButton("GoTo" + names[i].Replace(" ", ""), nav, "", () => ShowPage(targetPage), false);
-                Fit(button.GetComponent<RectTransform>(), new Vector2(i / 3f + 0.009f, 0.04f), new Vector2((i + 1) / 3f - 0.009f, 0.96f));
-                navFaces[i] = button.targetGraphic;
+                int targetPage = order[i];
+                string name = PageNames[targetPage];
+                var button = MakeButton("GoTo" + name.Replace(" ", ""), nav, "", () => ShowPage(targetPage), false);
+                Fit(button.GetComponent<RectTransform>(), new Vector2((float)i / order.Length + 0.009f, 0.04f), new Vector2((i + 1f) / order.Length - 0.009f, 0.96f));
+                navFaces[targetPage] = button.targetGraphic;
                 Icon("TabIcon", button.transform, icons[i], new Vector2(0.38f, 0.43f), new Vector2(0.62f, 0.91f));
-                navLabels[i] = Label("TabLabel", button.transform, names[i], 31, White, GameTextRole.Action);
-                navLabels[i].alignment = TextAlignmentOptions.Center;
-                Fit(navLabels[i].rectTransform, new Vector2(0.02f, 0.045f), new Vector2(0.98f, 0.39f));
+                var label = Label("TabLabel", button.transform, name, 31, White, GameTextRole.Action);
+                navLabels[targetPage] = label;
+                label.alignment = TextAlignmentOptions.Center;
+                Fit(label.rectTransform, new Vector2(0.02f, 0.045f), new Vector2(0.98f, 0.39f));
             }
         }
 
         public void ShowPage(int index)
         {
             if (openingChest || loading) return;
-            page = Mathf.Clamp(index, 0, 2);
+            page = Mathf.Clamp(index, 0, pages.Length - 1);
             for (int i = 0; i < pages.Length; i++)
             {
                 pages[i].gameObject.SetActive(i == page);
@@ -317,15 +358,17 @@ namespace TowerTrials
                 palette.selectedColor = palette.highlightedColor;
                 button.colors = palette;
             }
-            title.text = new[] { "Hero Center", "Customize", "Shop" }[page];
-            heroRect.gameObject.SetActive(page != 2);
-            if (page != 2)
+            title.text = PageNames[page];
+            bool showPortrait = page == 0 || page == 1;
+            heroRect.gameObject.SetActive(showPortrait);
+            if (showPortrait)
             {
                 Fit(heroRect, new Vector2(0.01f, page == 0 ? 0.33f : 0.49f), new Vector2(0.99f, 1.015f));
                 preview.Show(catalog, profile); Canvas.ForceUpdateCanvases(); preview.Resize();
             }
             if (page == 1) ShowCategory(category);
             if (page == 0) RefreshHome();
+            if (page == TrainingPage) RefreshTraining();
         }
 
         public void ShowCategory(EquipmentSlot slot)
@@ -410,6 +453,7 @@ namespace TowerTrials
                 chestButtons[i].interactable = !openingChest && (chest.costsGems ? profile.gems : profile.gold) >= chest.price;
             }
             RefreshHome();
+            if (page == TrainingPage) RefreshTraining();
         }
 
         private void RefreshHome()
@@ -605,7 +649,7 @@ namespace TowerTrials
             {
                 ClearChildren(modalCard); modal.gameObject.SetActive(true);
                 GameUi.Label("WelcomeTitle", modalCard, "Pick your battles", 64, White, new Vector2(0.06f, 0.83f), new Vector2(0.94f, 0.96f), GameTextRole.Display);
-                GameUi.Label("WelcomeRules", modalCard, GameUi.HelpText, 35, Muted, new Vector2(0.09f, 0.24f), new Vector2(0.91f, 0.81f));
+                GameUi.Label("WelcomeRules", modalCard, "Tap a guard or swipe right toward its room. Hold a guard to preview the fight.\n\nChoose a red number lower than your blue power. Win to absorb its power and earn gold.\n\nClear five towers to take the keep. Spend gold on training between attempts.", 35, Muted, new Vector2(0.09f, 0.24f), new Vector2(0.91f, 0.81f));
                 Fit((RectTransform)MakeButton("BeginAdventure", modalCard, "Begin adventure", () =>
                 { PlayerPrefs.SetInt("HeroWars.LearnedRules", 1); StartAdventure(); }, true, 36).transform,
                     new Vector2(0.10f, 0.08f), new Vector2(0.90f, 0.19f));

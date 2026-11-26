@@ -14,6 +14,7 @@ public static class HeroCenterSetup
     public const string ScenePath = "Assets/_Game/Scenes/HeroCenter.unity";
     private const string Root = "Assets/_Game/HeroCenter";
     private const string WeaponRoot = "Assets/GameLair/MedievalFantasyWeaponPack/Prefabs/";
+    private const string OrderRoot = Root + "/Order/";
     private const string HeroRoot = "Assets/Pack_Heros/Prefabs/";
     private static readonly List<Material> temporaryMaterials = new List<Material>();
 
@@ -38,12 +39,8 @@ public static class HeroCenterSetup
         catalog.weaponMaterial = PrepareWeaponMaterial();
         catalog.cloakMaterial = PrepareCloakMaterial();
         catalog.armedAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Pack_Heros/Animations/Fire/Fire_AC.controller");
-        catalog.equipment = new[]
+        catalog.equipment = CreateSkins().Concat(new[]
         {
-            Item("skin.nature", "Grove Warden", "The first chapter of your legend.", EquipmentSlot.Skin, ItemRarity.Common, HeroRoot + "Hero_Nature.prefab", 10, true),
-            Item("skin.ice", "Frost Sentinel", "An icebound hero. Unlock in chests.", EquipmentSlot.Skin, ItemRarity.Rare, HeroRoot + "Hero_Ice.prefab", 35),
-            Item("skin.rock", "Stone Guardian", "A mountain's strength. Unlock in chests.", EquipmentSlot.Skin, ItemRarity.Rare, HeroRoot + "Hero_Rock.prefab", 35),
-            Item("skin.fire", "Ember Sovereign", "A legend forged in fire.", EquipmentSlot.Skin, ItemRarity.Legendary, HeroRoot + "Hero_Fire.prefab", 100),
             Item("armor.oak", "Oakguard Shield", "A trusted shield for a new hero.", EquipmentSlot.Armor, ItemRarity.Common, WeaponRoot + "ShieldOne.prefab", 8, true),
             Item("armor.sentinel", "Sentinel Shield", "Steel protection for the journey.", EquipmentSlot.Armor, ItemRarity.Rare, WeaponRoot + "ShieldTwo.prefab", 25),
             Item("armor.kingsguard", "Kingsguard Shield", "Protection worthy of a sovereign.", EquipmentSlot.Armor, ItemRarity.Legendary, WeaponRoot + "ShieldThree.prefab", 80),
@@ -56,7 +53,8 @@ public static class HeroCenterSetup
             Item("weapon.axe3", "Dusk Cleaver", "An edge from a forgotten age.", EquipmentSlot.Weapon, ItemRarity.Epic, WeaponRoot + "AxeThree.prefab", 60),
             Item("weapon.mace3", "Stormcrusher", "Heavy enough to shake a kingdom.", EquipmentSlot.Weapon, ItemRarity.Epic, WeaponRoot + "BluntThree.prefab", 60),
             Item("weapon.sword3", "Crownfall", "A golden blade with a legendary past.", EquipmentSlot.Weapon, ItemRarity.Legendary, WeaponRoot + "SwordThree.prefab", 100)
-        };
+        }).ToArray();
+        MeasureStandingPoses(catalog);
         foreach (HeroEquipment item in catalog.equipment)
         {
             if (item.prefab == null) throw new InvalidOperationException("Missing asset for " + item.id);
@@ -74,8 +72,19 @@ public static class HeroCenterSetup
             chest.icon = BakeIcon(chest.id, Resources.Load<GameObject>("Models/Chest"), false, null, HeroCenterCatalog.RarityColor(chest.rarity));
         EditorUtility.SetDirty(catalog); AssetDatabase.SaveAssets();
         BuildScene(catalog);
-        Debug.Log("Hero Center ready: 4 heroes, 3 shields, 9 weapons, 4 chest types. Native hero cloaks, source models and textures preserved.");
+        Debug.Log("Hero Center ready: 6 heroes, 3 shields, 9 weapons, 4 chest types. Native hero cloaks, source models and textures preserved.");
     }
+
+    internal static HeroEquipment[] CreateSkins() => new[]
+    {
+        Item("skin.nature", "Grove Warden", "The first chapter of your legend.", EquipmentSlot.Skin, ItemRarity.Common, HeroRoot + "Hero_Nature.prefab", 10, true),
+        Item("skin.ice", "Frost Sentinel", "An icebound hero. Unlock in chests.", EquipmentSlot.Skin, ItemRarity.Rare, OrderRoot + "FrostSentinel.prefab", 35),
+        Item("skin.rock", "Stone Guardian", "A mountain's strength. Unlock in chests.", EquipmentSlot.Skin, ItemRarity.Rare, HeroRoot + "Hero_Rock.prefab", 35),
+        // Keep the inherited inventory key so an owned or equipped Sovereign becomes the Marshal.
+        Item("skin.fire", "Blackthorn Marshal", "The red crest rallies the guard at the gates of the Verdant Keep.", EquipmentSlot.Skin, ItemRarity.Legendary, OrderRoot + "Blackthorn.prefab", 100),
+        Item("skin.tidewatch", "Tidewatch Knight", "Sea-green plate and a split-fin helm mark the wardens of the sunken coast.", EquipmentSlot.Skin, ItemRarity.Rare, OrderRoot + "Tidewatch.prefab", 35),
+        Item("skin.copperleaf", "Copperleaf Ranger", "Copper leaf scales break up this scout's outline in the autumn woods.", EquipmentSlot.Skin, ItemRarity.Rare, OrderRoot + "Copperleaf.prefab", 35),
+    };
 
     private static HeroEquipment Item(string id, string title, string description, EquipmentSlot slot, ItemRarity rarity, string path, int power, bool starter = false, bool cloak = false)
         => new HeroEquipment { id = id, title = title, description = description, slot = slot, rarity = rarity,
@@ -175,6 +184,11 @@ public static class HeroCenterSetup
         try
         {
             GameObject model = UnityEngine.Object.Instantiate(prefab, rig.transform);
+            if (isHero)
+                foreach (Renderer part in model.GetComponentsInChildren<Renderer>())
+                    if (part.name.IndexOf("wand", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        part.name.IndexOf("sword", StringComparison.OrdinalIgnoreCase) >= 0)
+                        part.gameObject.SetActive(false);
             model.transform.localPosition = Vector3.zero;
             model.transform.localRotation = Quaternion.Euler(0, isHero ? 158 : 145, isHero || chestColor.HasValue ? 0 : -16);
             Animator animator = model.GetComponentInChildren<Animator>();
@@ -199,7 +213,7 @@ public static class HeroCenterSetup
                     renderer.sharedMaterial = material; temporaryMaterials.Add(material);
                 }
             }
-            Bounds bounds = HeroAppearance.BoundsOf(model);
+            Bounds bounds = isHero ? PosedBounds(model) : HeroAppearance.BoundsOf(model);
             var camera = new GameObject("ThumbnailCamera", typeof(Camera)).GetComponent<Camera>();
             camera.transform.SetParent(rig.transform, false);
             camera.transform.position = bounds.center + new Vector3(0, bounds.size.y * 0.10f, -Mathf.Max(10, bounds.size.magnitude * 3));
@@ -236,6 +250,49 @@ public static class HeroCenterSetup
         importer.textureCompression = TextureImporterCompression.Uncompressed; importer.maxTextureSize = 512;
         importer.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
+
+    // Imported skinned bounds include the rig's full reach. Frame the geometry in the sampled pose.
+    private static Bounds PosedBounds(GameObject hero, bool bodyOnly = false)
+    {
+        var mesh = new Mesh();
+        var bounds = new Bounds();
+        bool found = false;
+        try
+        {
+            foreach (SkinnedMeshRenderer part in hero.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                if (!part.enabled || (bodyOnly && part.bones.Length == 0)) continue;
+                part.BakeMesh(mesh, true);
+                foreach (Vector3 vertex in mesh.vertices)
+                {
+                    Vector3 point = part.transform.TransformPoint(vertex);
+                    if (bodyOnly) point = hero.transform.InverseTransformPoint(point);
+                    if (!found) { bounds = new Bounds(point, Vector3.zero); found = true; }
+                    else bounds.Encapsulate(point);
+                }
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(mesh); }
+        return found ? bounds : HeroAppearance.BoundsOf(hero);
+    }
+
+    internal static void MeasureStandingPoses(HeroCenterCatalog catalog)
+    {
+        var rig = new GameObject("StandingPoseMeasurement") { hideFlags = HideFlags.HideAndDontSave };
+        try
+        {
+            foreach (HeroEquipment skin in catalog.equipment.Where(item => item.slot == EquipmentSlot.Skin))
+            {
+                var profile = new HeroProfile { skin = skin.id, weapon = "", armor = "" };
+                GameObject model = HeroAppearance.Create(catalog, profile, rig.transform, 1);
+                Bounds bounds = PosedBounds(model, true);
+                skin.standingRange = new Vector2(bounds.min.y, bounds.max.y);
+                UnityEngine.Object.DestroyImmediate(model);
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(rig); }
+        EditorUtility.SetDirty(catalog);
     }
 
     private static void BuildScene(HeroCenterCatalog catalog)

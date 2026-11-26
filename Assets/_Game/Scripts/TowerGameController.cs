@@ -30,7 +30,11 @@ namespace TowerTrials
         private RectTransform pausePanel, pauseCard;
         private RectTransform resultCard;
         private TMP_Text powerLabel, resultTitle, resultDetail;
-        private TMP_Text reviveDetail, reviveStatus;
+        private TMP_Text reviveDetail, reviveStatus, aimHint;
+        private SwipeAttackInput attackInput;
+        private int selectedRoom = -1;
+        internal float TapSlop => swipeThreshold * Screen.width / 2160f;
+        public bool CanAim => !preview && !paused && !busy && Run != null && !Run.Failed && !Run.Complete;
         private GameButton reviveButton;
         private RewardedContinueTicket reviveTicket;
         private StageRun reviveRun;
@@ -289,7 +293,14 @@ namespace TowerTrials
             var input = Panel("SwipeArea", safeArea, new Vector2(0, 0.15f), new Vector2(1, 0.83f),
                 Vector2.zero, Vector2.zero, Color.clear);
             input.GetComponent<UnityEngine.UI.Image>().raycastTarget = true;
-            input.gameObject.AddComponent<SwipeAttackInput>().controller = this;
+            attackInput = input.gameObject.AddComponent<SwipeAttackInput>();
+            attackInput.controller = this;
+            aimHint = GameUi.Label("AimHint", safeArea, "", 38, Paper,
+                new Vector2(0.055f, 0.045f), new Vector2(0.945f, 0.15f), GameTextRole.Action);
+            aimHint.enableAutoSizing = true;
+            aimHint.fontSizeMin = 24;
+            aimHint.fontSizeMax = 38;
+            selectedRoom = -1;
 
             var header = Panel("Header", safeArea, new Vector2(0, 1), Vector2.one,
                 new Vector2(22, -186), new Vector2(-22, -26), Color.clear);
@@ -387,26 +398,23 @@ namespace TowerTrials
             inputReferences.Clear();
         }
 
-        public void PreviewSwipe(Vector2 start, Vector2 end)
+        public void PreviewSwipe(Vector2 start, Vector2 end, bool allowTap = true)
         {
-            if (paused || busy || Run == null || Run.Failed || Run.Complete) return;
-            SelectRoom(FindRoom(end));
+            if (CanAim) SelectRoom(GestureRoom(start, end, allowTap));
         }
 
-        public bool SubmitSwipe(Vector2 start, Vector2 end)
+        public void CancelAim()
         {
-            if (paused || busy || Run == null || Run.Failed || Run.Complete) return false;
-            float threshold = swipeThreshold * Screen.width / 1080f;
-            Vector2 delta = end - start;
-            if (delta.sqrMagnitude < threshold * threshold || delta.x < threshold * 0.5f)
-            {
-                SelectRoom(-1);
-                return false;
-            }
-            int room = FindRoom(end);
-            if (room < 0) return false;
-            SetBusy(true); // Lock before the first animation frame: a second finger cannot award power twice.
+            if (CanAim) SelectRoom(-1);
+        }
+
+        public bool SubmitSwipe(Vector2 start, Vector2 end, bool allowTap = true)
+        {
+            if (!CanAim) return false;
+            int room = GestureRoom(start, end, allowTap);
             SelectRoom(-1);
+            if (room < 0) return false;
+            SetBusy(true);
             StartCoroutine(Attack(room));
             return true;
         }
@@ -414,26 +422,61 @@ namespace TowerTrials
         public Vector2 EnemyScreenPosition(int room) => gameCamera.WorldToScreenPoint(
             towers[Run.TowerIndex].enemies[room].position + Vector3.up * 0.65f);
 
-        private int FindRoom(Vector2 position)
+        private int GestureRoom(Vector2 start, Vector2 end, bool allowTap)
         {
-            if (Run.Complete) return -1;
+            float threshold = TapSlop * 2;
+            Vector2 delta = end - start;
+            bool tap = allowTap && delta.sqrMagnitude < threshold * threshold * 0.25f;
+            if (!tap && (delta.sqrMagnitude < threshold * threshold || delta.x < threshold * 0.5f)) return -1;
+            // A badge sits near the ceiling of its room. Give it precedence over the next floor.
             TowerView tower = towers[Run.TowerIndex];
-            float best = float.MaxValue;
-            int room = -1;
+            foreach (Badge badge in badges)
+            {
+                if (badge.hidden || !badge.rect.gameObject.activeInHierarchy ||
+                    !RectTransformUtility.RectangleContainsScreenPoint(badge.rect, end)) continue;
+                int room = Array.IndexOf(tower.enemies, badge.target);
+                if (room >= 0 && (!tap || RectTransformUtility.RectangleContainsScreenPoint(badge.rect, start))) return room;
+            }
+            float pixelsPerUnit = gameCamera.pixelHeight / (2 * gameCamera.orthographicSize);
+            float best = pixelsPerUnit * RoomHeight * 0.54f;
+            int nearest = -1;
             for (int i = 0; i < tower.enemies.Length; i++)
             {
-                if (tower.enemies[i] == null || !tower.enemies[i].gameObject.activeSelf) continue;
-                float distance = Mathf.Abs(position.y - EnemyScreenPosition(i).y);
-                if (distance < best) { best = distance; room = i; }
+                if (tower.enemies[i] == null || !tower.enemies[i].gameObject.activeInHierarchy) continue;
+                Vector2 center = EnemyScreenPosition(i);
+                if (tap && (Mathf.Abs(start.x - center.x) > pixelsPerUnit * 1.1f ||
+                    Mathf.Abs(end.x - center.x) > pixelsPerUnit * 1.1f ||
+                    Mathf.Abs(start.y - center.y) > pixelsPerUnit * RoomHeight * 0.54f)) continue;
+                float distance = Mathf.Abs(end.y - center.y);
+                if (distance < best) { best = distance; nearest = i; }
             }
-            return room;
+            return nearest;
         }
 
         private void SelectRoom(int room)
         {
-            if (Run.Complete) return;
+            if (room == selectedRoom) return;
+            selectedRoom = room;
             TowerView tower = towers[Run.TowerIndex];
             for (int i = 0; i < tower.markers.Length; i++) tower.markers[i].SetActive(i == room);
+            RefreshAimHint();
+        }
+
+        private void RefreshAimHint()
+        {
+            if (aimHint == null) return;
+            aimHint.color = Paper;
+            if (!CanAim) aimHint.text = "";
+            else if (selectedRoom >= 0)
+            {
+                long enemy = Run.Definition.towers[Run.TowerIndex].enemies[selectedRoom];
+                bool wins = Run.Power > enemy;
+                aimHint.color = wins ? new Color32(164, 227, 197, 255) : new Color32(255, 177, 154, 255);
+                aimHint.text = wins ? "Victory   /   " + GameUiTheme.Number(Run.Power) + " + " + GameUiTheme.Number(enemy) +
+                    " = " + GameUiTheme.Number(Run.Power + enemy) : "Defeat   /   You need more than " + GameUiTheme.Number(enemy) + " power";
+            }
+            else if (Run.PowerBlocked) aimHint.text = "Outmatched. Train power in Hero Center.";
+            else aimHint.text = Run.DefeatedCount == 0 && stageIndex == 0 ? "Tap a weaker guard or swipe toward its room." : "";
         }
 
         private IEnumerator Attack(int room)
@@ -685,7 +728,7 @@ namespace TowerTrials
             resultDetail.text = complete
                 ? (rewardGranted ? "+" + HeroProfile.Load(HeroCenterCatalog.Load()).GoldWithBonus(CampaignConfig.GoldReward(stageIndex)) + " gold   /   +" + CampaignConfig.GemReward(stageIndex) + " gems\n" : "First-clear reward already saved.\n") +
                     (stageIndex == campaign.stages.Length - 1 ? "Journey complete. Every keep is yours!" : "Next keep unlocked. Final power: " + GameUiTheme.Number(Run.Power))
-                : "That enemy was too powerful.\nChoose how to continue.";
+                : "Your gold is safe. Train power in Hero Center\nto start the next attempt stronger.";
             continueLabel.text = complete ? (stageIndex == campaign.stages.Length - 1 ? "Play again" : "Next stage") : "Main menu";
             ((GameButton)continueButton).SetPrimary(complete);
             ((GameButton)continueButton).SetRestartIcon(complete && stageIndex == campaign.stages.Length - 1);
@@ -774,6 +817,7 @@ namespace TowerTrials
         private void SetBusy(bool value)
         {
             busy = value;
+            RefreshAimHint();
             if (retryButton != null) retryButton.interactable = true;
             if (homeButton != null) homeButton.interactable = !value;
         }
@@ -801,7 +845,8 @@ namespace TowerTrials
         public void SetPaused(bool value)
         {
             if (pausePanel == null) return;
-            paused = value; Time.timeScale = value ? 0 : 1;
+            if (value) attackInput?.CancelGesture();
+            paused = value; RefreshAimHint(); Time.timeScale = value ? 0 : 1;
             pausePanel.gameObject.SetActive(value);
             if (value) BuildPauseMenu();
         }

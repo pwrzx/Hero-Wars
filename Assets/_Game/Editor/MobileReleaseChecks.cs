@@ -16,7 +16,7 @@ public static class MobileReleaseChecks
         var campaign = AssetDatabase.LoadAssetAtPath<CampaignConfig>("Assets/_Game/Data/StarterCampaign.asset");
         Check(campaign.stages.Length == CampaignConfig.StageCount, "24 release keeps");
         foreach (StageDefinition stage in campaign.stages) stage.Validate();
-        Check(catalog.equipment.Length == 16 && catalog.equipment.All(item => !item.cloak), "16 cosmetics with shields-only armor");
+        Check(catalog.equipment.Length == 18 && catalog.equipment.All(item => !item.cloak), "18 cosmetics with shields-only armor");
         var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
         try
         {

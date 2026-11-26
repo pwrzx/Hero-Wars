@@ -1,0 +1,2 @@
+Succeeded: Builds/Android/HeroWars-QA.apk
+605392379 bytes; 00:04:09.3907026; errors=0; warnings=4

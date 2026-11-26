@@ -1,6 +1,6 @@
 # Hero Wars mobile release
 
-The release is an offline, portrait tower puzzle game for Android phones/tablets and iPhone/iPad. It uses the existing painted teal world, low-poly heroes, medieval weapons, Alegreya typography, parchment text and brass controls. The campaign contains 24 keeps across four chapters. Clear weaker enemies to absorb their power, earn first-clear gold and gems, unlock cosmetics through earned-currency chests, and equip four heroes, three shields and nine weapons. Cloaks stay on their original heroes.
+The release is an offline, portrait tower puzzle game for Android phones/tablets and iPhone/iPad. It uses the existing painted teal world, low-poly heroes, medieval weapons, Alegreya typography, parchment text and brass controls. The campaign contains 24 keeps across four chapters. Clear weaker enemies to absorb their power, earn first-clear gold and gems, unlock cosmetics through earned-currency chests, and equip six heroes, three shields and nine weapons. Every hero wears a simulated cape.
 
 ## Build configuration
 
@@ -31,13 +31,13 @@ For iOS, open the generated Xcode project on a Mac, select the publisher's Apple
 Editor commands:
 
 - `Tower Trials > Verify Game Rules`: every reachable winning state in all 24 keeps, ties, invalid stages, overflow and save restoration.
-- `Tower Trials > Verify Hero Center`: cosmetic references, chest pools/transactions, native cloaks, weapon grips and synchronized combat animations on all four heroes.
+- `Tower Trials > Verify Hero Center`: cosmetic references, chest pools/transactions, native cloaks, weapon grips and synchronized combat animations on all six heroes.
 - `Tower Trials > Verify Hero Center (Play Mode)`: real raycasts through locked previews, chest opening, equip, daily gifts, first-launch instructions and the Adventure/Home round trip.
 - `Tower Trials > Verify Tower Physics (Play Mode)`: 26 real attacks, every three-room kill order and an eight-floor collapse, with no support-recovery snaps.
 - `Hero Wars > Release > Verify release data`: all 24 reward receipts, duplicate protection, progression, backup recovery and platform configuration.
 - `Hero Wars > Release > Verify mobile loop (Play Mode)`: pause/resume, settings, background interruption during flight, stage-clear payment, next keep, and Journey selection. Uses isolated saves and restores the original player data.
 
-Reports and visual captures are in `Artifacts`. A Unity Game view validates game logic/layout, not native OS behavior. Before store submission, test the signed player on an Android phone, an Android tablet, an iPhone and an iPad: cold launch, touch, safe areas, audio interruptions, background/resume, force-close/reopen, installation/update, all four heroes and the complete campaign. Check a 16KB Android device/emulator and a lower-memory device, and measure sustained frame time and thermals. Re-run native tests after adding any SDK.
+Reports and visual captures are in `Artifacts`. A Unity Game view validates game logic/layout, not native OS behavior. Before store submission, test the signed player on an Android phone, an Android tablet, an iPhone and an iPad: cold launch, touch, safe areas, audio interruptions, background/resume, force-close/reopen, installation/update, all six heroes and the complete campaign. Check a 16KB Android device/emulator and a lower-memory device, and measure sustained frame time and thermals. Re-run native tests after adding any SDK.
 
 After building, run `python Tools/verify_android_package.py Builds/Android/HeroWars-QA.apk` and repeat with the AAB path. The tool reads the actual ELF headers, checks ARM64 and 16KB segment alignment, checks APK alignment for any uncompressed native libraries, and verifies that the development Pipeline runtime type is absent from IL2CPP metadata. Google’s bundletool `validate --bundle=...` also validates the final AAB structure. File hashes and the last package results are recorded in `Artifacts/AndroidPackageValidation.json` and `Artifacts/AndroidBundleValidation.json`.
 

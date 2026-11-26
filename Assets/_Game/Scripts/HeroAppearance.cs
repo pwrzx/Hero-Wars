@@ -34,10 +34,22 @@ namespace TowerTrials
                 if (animator.isActiveAndEnabled && animator.runtimeAnimatorController != null)
                     animator.Update(0);
             }
-            Bounds bounds = BoundsOf(hero);
-            hero.transform.localScale *= height / Mathf.Max(0.01f, bounds.size.y);
-            bounds = BoundsOf(hero);
-            hero.transform.position -= new Vector3(bounds.center.x - parent.position.x, bounds.min.y - parent.position.y, bounds.center.z - parent.position.z);
+            // Fit the body to the platform. Animated culling bounds include space below the boots
+            // and the moving cape, so they are only a fallback for older catalogs.
+            if (skin.standingRange.y > skin.standingRange.x)
+            {
+                float poseHeight = skin.standingRange.y - skin.standingRange.x;
+                hero.transform.localScale *= height / hero.transform.TransformVector(Vector3.up * poseHeight).magnitude;
+                hero.transform.position -= hero.transform.TransformVector(Vector3.up * skin.standingRange.x);
+            }
+            else
+            {
+                Bounds bounds = BoundsOf(hero);
+                hero.transform.localScale *= height / Mathf.Max(0.01f, bounds.size.y);
+                bounds = BoundsOf(hero);
+                hero.transform.position -= new Vector3(bounds.center.x - parent.position.x,
+                    bounds.min.y - parent.position.y, bounds.center.z - parent.position.z);
+            }
             Attach(catalog, catalog.Find(profile.weapon), hero, height);
             Attach(catalog, catalog.Find(profile.armor), hero, height);
             return hero;

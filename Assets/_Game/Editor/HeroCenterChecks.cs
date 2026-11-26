@@ -27,6 +27,9 @@ public static class HeroCenterChecks
             legacy.Repair(catalog);
             Check(catalog.Find(retired) == null && !legacy.Owns(retired) && legacy.armor == "armor.oak", "Retired cloak loadout repairs to an owned shield: " + retired);
         }
+        var returning = new HeroProfile { skin = "skin.fire", owned = new List<string> { "skin.fire" } };
+        returning.Repair(catalog);
+        Check(returning.skin == "skin.fire" && catalog.Find(returning.skin).title == "Blackthorn Marshal", "Existing Ember owners retain their equipped legendary hero");
         HeroProfile profile = new HeroProfile(); profile.Repair(catalog);
         Check(profile.owned.Count == 3, "Starter skin, armor and weapon are owned");
         Check(!profile.TryEquip(catalog.Find("skin.fire")), "A locked hero cannot be equipped");
@@ -70,7 +73,7 @@ public static class HeroCenterChecks
             EditorBuildSettings.scenes[1].path == HeroCenterSetup.ScenePath, "Startup hands off to Hero Center in builds");
         VerifyEquipment(catalog, Check);
         VerifyCombatMotion(catalog, Check);
-        string report = "PASS: " + assertions + " Hero Center assertions.\nCatalog references, starter/locked heroes, rarity pools, 1,600 seeded chest openings, exact currency transactions, duplicates, equipment gates, save repair, daily gifts and startup scene.\nAll four hero rigs, nine weapons and three shields at portrait/gameplay sizes with rotated parents; closed idle grips; handle alignment through idle, running, attack, jump and death animations.\nCloaks remain visible on their original heroes and are absent from equipment/reward pools. Retired cloak loadouts repair to an owned shield. Repeated combat interrupts the jump immediately, samples a moving weapon before impact, and returns to idle without a delayed attack.\n";
+        string report = "PASS: " + assertions + " Hero Center assertions.\nCatalog references, starter/locked heroes, rarity pools, 1,600 seeded chest openings, exact currency transactions, duplicates, equipment gates, save repair, daily gifts and startup scene.\nAll six hero rigs, nine weapons and three shields at portrait/gameplay sizes with rotated parents; closed idle grips; handle alignment through idle, running, attack, jump and death animations.\nSimulated cloaks remain visible on every hero and are absent from equipment/reward pools. Retired cloak loadouts repair to an owned shield. Repeated combat interrupts the jump immediately, samples a moving weapon before impact, and returns to idle without a delayed attack.\n";
         Directory.CreateDirectory("Artifacts"); File.WriteAllText("Artifacts/HeroCenterValidation.txt", report); Debug.Log(report);
     }
 
@@ -138,9 +141,11 @@ public static class HeroCenterChecks
                             var bones = hero.GetComponentsInChildren<Transform>(true).GroupBy(t => t.name).ToDictionary(group => group.Key, group => group.First());
                             Animator animator = hero.GetComponentInChildren<Animator>();
                             string context = skin.id + " / " + weapon.id + " / " + shield.id + " / " + height;
-                            if (skin.id == "skin.nature" || skin.id == "skin.rock")
-                                check(hero.GetComponentsInChildren<Renderer>().Any(r => r.enabled && r.name.StartsWith("Cloak", StringComparison.OrdinalIgnoreCase)),
-                                    "Original hero cloak remains visible with a shield: " + context);
+                            Cloth cape = hero.GetComponentsInChildren<Cloth>().Single();
+                            check(cape.enabled && cape.GetComponent<SkinnedMeshRenderer>().enabled &&
+                                cape.coefficients.Any(pin => pin.maxDistance == 0) && cape.coefficients.Any(pin => pin.maxDistance > 0) &&
+                                cape.capsuleColliders.Any(c => c != null && c.transform.IsChildOf(hero.transform)),
+                                "Cape has pinned and free cloth vertices and an avatar-local collider: " + context);
                             check(animator.isHuman && animator.runtimeAnimatorController == catalog.armedAnimatorController, "Armed humanoid animations: " + context);
                             foreach (HeroEquipment item in new[] { weapon, shield })
                             {

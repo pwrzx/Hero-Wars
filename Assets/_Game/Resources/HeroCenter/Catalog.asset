@@ -24,6 +24,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 1b0a5a155d6c1ec47a6144069aab05f4, type: 3}
     power: 10
     gripPoint: {x: 0, y: 0, z: 0}
+    standingRange: {x: -0.0681873, y: 1.5956781}
   - id: skin.ice
     title: Frost Sentinel
     description: An icebound hero. Unlock in chests.
@@ -31,10 +32,11 @@ MonoBehaviour:
     rarity: 1
     starter: 0
     cloak: 0
-    prefab: {fileID: 2584641278423287903, guid: 580cc6b7383632745add7a1ee6560042, type: 3}
+    prefab: {fileID: 6722520854972224602, guid: ad055c21833e1ff4c91ef61341448b78, type: 3}
     icon: {fileID: 21300000, guid: cb5f4113bed766841b9be923828a15fe, type: 3}
     power: 35
     gripPoint: {x: 0, y: 0, z: 0}
+    standingRange: {x: -0.017412126, y: 1.785702}
   - id: skin.rock
     title: Stone Guardian
     description: A mountain's strength. Unlock in chests.
@@ -46,17 +48,43 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 742d15b89b2ec4e4a903d7fc6f10cc13, type: 3}
     power: 35
     gripPoint: {x: 0, y: 0, z: 0}
+    standingRange: {x: -0.014035702, y: 1.4799345}
   - id: skin.fire
-    title: Ember Sovereign
-    description: A legend forged in fire.
+    title: Blackthorn Marshal
+    description: The red crest rallies the guard at the gates of the Verdant Keep.
     slot: 0
     rarity: 3
     starter: 0
     cloak: 0
-    prefab: {fileID: 3426146483806157543, guid: 810eccd8d23152e4e873f7c1a46a53bc, type: 3}
+    prefab: {fileID: 3266600412128373036, guid: 0f1337489d6c0c54e9ee23b1b9a982f4, type: 3}
     icon: {fileID: 21300000, guid: 6d3d7b0626e8e0a40bba38616ba6c088, type: 3}
     power: 100
     gripPoint: {x: 0, y: 0, z: 0}
+    standingRange: {x: -0.014035702, y: 1.6094768}
+  - id: skin.tidewatch
+    title: Tidewatch Knight
+    description: Sea-green plate and a split-fin helm mark the wardens of the sunken coast.
+    slot: 0
+    rarity: 1
+    starter: 0
+    cloak: 0
+    prefab: {fileID: 948605500084925177, guid: c3531547e2b232147bc74ebf243330f6, type: 3}
+    icon: {fileID: 21300000, guid: 5d2713217894b1845a0bb46857b8febd, type: 3}
+    power: 35
+    gripPoint: {x: 0, y: 0, z: 0}
+    standingRange: {x: -0.017412126, y: 1.5312185}
+  - id: skin.copperleaf
+    title: Copperleaf Ranger
+    description: Copper leaf scales break up this scout's outline in the autumn woods.
+    slot: 0
+    rarity: 1
+    starter: 0
+    cloak: 0
+    prefab: {fileID: 3040001117809709883, guid: 609cd7032c4a38d4bb9f12ef041be411, type: 3}
+    icon: {fileID: 21300000, guid: 104062ed8f7842d48961188ea1a0da06, type: 3}
+    power: 35
+    gripPoint: {x: 0, y: 0, z: 0}
+    standingRange: {x: -0.0681873, y: 1.52532}
   - id: armor.oak
     title: Oakguard Shield
     description: A trusted shield for a new hero.
@@ -68,6 +96,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 1b06970838cebf24993d49a5326971c7, type: 3}
     power: 8
     gripPoint: {x: 0, y: 0, z: -0.18}
+    standingRange: {x: 0, y: 0}
   - id: armor.sentinel
     title: Sentinel Shield
     description: Steel protection for the journey.
@@ -79,6 +108,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 9417c8f95b9d92d4c83937cd9284e6f7, type: 3}
     power: 25
     gripPoint: {x: 0, y: 0, z: -0.2}
+    standingRange: {x: 0, y: 0}
   - id: armor.kingsguard
     title: Kingsguard Shield
     description: Protection worthy of a sovereign.
@@ -90,6 +120,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 37f5e8be15d66f345a0844a3e04420aa, type: 3}
     power: 80
     gripPoint: {x: 0, y: 0, z: -0.21}
+    standingRange: {x: 0, y: 0}
   - id: weapon.sword1
     title: Wayfarer Sword
     description: A reliable blade. Ready for adventure.
@@ -101,6 +132,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 50efe627b95dc3643b15c5f9f0860bb3, type: 3}
     power: 12
     gripPoint: {x: 0, y: -0.065, z: 0}
+    standingRange: {x: 0, y: 0}
   - id: weapon.axe1
     title: Ironwood Axe
     description: A sturdy, honest edge.
@@ -112,6 +144,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 0f5987924969d794e8435dc88c8420fd, type: 3}
     power: 14
     gripPoint: {x: 0, y: -0.08, z: 0}
+    standingRange: {x: 0, y: 0}
   - id: weapon.mace1
     title: Traveler Mace
     description: A simple answer to a tough enemy.
@@ -123,6 +156,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 0ee005024aa57d349be3f13c28d1b21e, type: 3}
     power: 14
     gripPoint: {x: 0, y: -0.13, z: 0}
+    standingRange: {x: 0, y: 0}
   - id: weapon.sword2
     title: Azure Edge
     description: A blade carried by seasoned heroes.
@@ -134,6 +168,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: c316cde13ee88c14f8f070b6ffb1649d, type: 3}
     power: 30
     gripPoint: {x: 0, y: -0.08, z: 0}
+    standingRange: {x: 0, y: 0}
   - id: weapon.axe2
     title: Sentinel Axe
     description: Forged to defend the realm.
@@ -145,6 +180,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: a9959c0389b2c0e4f937cb9c9bdc8aa5, type: 3}
     power: 32
     gripPoint: {x: 0, y: -0.12, z: 0}
+    standingRange: {x: 0, y: 0}
   - id: weapon.mace2
     title: Wardbreaker
     description: Steel forged for the front line.
@@ -156,6 +192,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: a95bf8751c5e323449efb54769b35cfa, type: 3}
     power: 32
     gripPoint: {x: 0, y: -0.1, z: 0}
+    standingRange: {x: 0, y: 0}
   - id: weapon.axe3
     title: Dusk Cleaver
     description: An edge from a forgotten age.
@@ -167,6 +204,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 649eb7861e4ba6b4d91b3f4f2355fb95, type: 3}
     power: 60
     gripPoint: {x: 0, y: -0.09, z: 0}
+    standingRange: {x: 0, y: 0}
   - id: weapon.mace3
     title: Stormcrusher
     description: Heavy enough to shake a kingdom.
@@ -178,6 +216,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 9de36c3f93a484547b605e4dd9ab6b29, type: 3}
     power: 60
     gripPoint: {x: 0, y: -0.14, z: 0}
+    standingRange: {x: 0, y: 0}
   - id: weapon.sword3
     title: Crownfall
     description: A golden blade with a legendary past.
@@ -189,6 +228,7 @@ MonoBehaviour:
     icon: {fileID: 21300000, guid: 26aba99eeac998c4498e22b96a291898, type: 3}
     power: 100
     gripPoint: {x: 0, y: -0.06, z: 0}
+    standingRange: {x: 0, y: 0}
   chests:
   - id: chest.common
     title: Wayfarer Chest
@@ -254,7 +294,7 @@ Sprite:
   m_Extrude: 0
   m_PackingTag: 
   m_RenderDataKey:
-    00000000000000000000000000000000: 0
+    6690c1c94dffd6d4db67ece92f16aed2: 3838668573465372990
   m_AtlasTags: []
   m_SpriteAtlas: {fileID: 0}
   m_RD:

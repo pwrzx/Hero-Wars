@@ -2,7 +2,7 @@
 
 A portrait, offline mobile tower puzzle game built with Unity **6000.6.0f1**, URP and the Input System.
 
-Swipe right toward a room with less power than your hero. Defeat its enemy, absorb that power, and find the winning route through each tower. Clear 24 keeps across four chapters, earn gold and gems, and unlock four hero skins, three shields and nine weapons. The heroes retain their original cloaks; cloaks are not standalone armor rewards.
+Tap a guard or swipe right toward its room. Hold to see the outcome before releasing. Defeat its enemy, absorb that power, and find the winning route through each tower. Clear 24 keeps across four chapters, earn gold and gems, and collect six hero skins, three shields and nine weapons. Every hero wears a simulated cloth cape in its own colors.
 
 The game includes a journey selector, first-clear rewards with duplicate protection, first-launch instructions, pause/resume, background interruption handling, independent music/sound preferences, optional haptics, reduced motion, battery saver, local backup saves, daily gifts, randomized earned-currency chests, and saved customization. There are no accounts, ads or in-app purchases.
 

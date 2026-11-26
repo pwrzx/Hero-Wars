@@ -21,6 +21,8 @@ namespace TowerTrials
         public string PowerBonusLabel => PowerBonusPercent > 0 ? "+" + PowerBonusPercent + "% power" : "";
         [Tooltip("Point inside the handle, in the equipment prefab's local coordinates.")]
         public Vector3 gripPoint;
+        [Tooltip("Lowest and highest body vertices in the armed idle pose, in prefab-local units.")]
+        public Vector2 standingRange;
     }
 
     [Serializable]
