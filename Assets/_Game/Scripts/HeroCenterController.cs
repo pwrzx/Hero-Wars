@@ -36,7 +36,10 @@ namespace TowerTrials
         private readonly UnityEngine.UI.Image[] slotIcons = new UnityEngine.UI.Image[3];
         private readonly TMP_Text[] categoryLabels = new TMP_Text[3];
         private TMP_Text goldText, gemsText, title, heroName, powerText, ownedText, dailyText;
-        private TMP_Text adventureText;
+        private TMP_Text adventureText, chapterText, collectionText;
+        private static bool openTraining;
+        private int adventureStage;
+        private bool freshAttempt;
         private HeroPreview preview;
         private UnityEngine.UI.GridLayoutGroup inventoryGrid;
         private HeroEquipment selected;
@@ -44,6 +47,7 @@ namespace TowerTrials
         private int page;
         private bool openingChest, loading;
         private Rect lastSafeArea;
+        private UnityEngine.UI.RawImage gallery;
         private Vector2 lastScreen;
         private Coroutine toastRoutine;
         public HeroProfile Profile => profile;
@@ -55,6 +59,11 @@ namespace TowerTrials
         private IEnumerator Start()
         {
             BuildInterface();
+            if (openTraining)
+            {
+                openTraining = false;
+                ShowPage(TrainingPage);
+            }
             // CanvasScaler resolves its scale in Update. Rebuild SDF vertex scale after that first frame.
             yield return null;
             Canvas.ForceUpdateCanvases();
@@ -100,13 +109,14 @@ namespace TowerTrials
             Panel("Midnight", root, Vector2.zero, Vector2.one, Ink);
             if (catalog.background != null)
             {
-                var art = Rect("AncientChasm", root, Vector2.zero, Vector2.one).gameObject.AddComponent<UnityEngine.UI.RawImage>();
-                art.texture = catalog.background; art.color = new Color(0.38f, 0.47f, 0.59f, 0.38f); art.raycastTarget = false;
-                float imageAspect = (float)catalog.background.width / catalog.background.height;
-                float aspect = (float)Mathf.Max(1, Screen.width) / Mathf.Max(1, Screen.height);
-                float crop = Mathf.Min(1, aspect / imageAspect);
-                art.uvRect = new Rect((1 - crop) * 0.5f, 0, crop, 1);
+                gallery = Rect("AncientChasm", root, Vector2.zero, Vector2.one).gameObject.AddComponent<UnityEngine.UI.RawImage>();
+                gallery.texture = catalog.background;
+                gallery.color = new Color(0.88f, 0.92f, 1, 0.86f);
+                gallery.raycastTarget = false;
             }
+            var shade = Rect("ValleyShade", root, Vector2.zero, Vector2.one).gameObject.AddComponent<GameUiShape>();
+            shade.Configure(GameUiShape.Shape.Shade, Ink);
+            shade.raycastTarget = false;
             safe = Rect("SafeArea", root, Vector2.zero, Vector2.one);
             BuildWallet();
             title = Label("ScreenTitle", safe, "Hero Center", 76, White, GameTextRole.Display);
@@ -120,9 +130,10 @@ namespace TowerTrials
             preview = heroRect.gameObject.AddComponent<HeroPreview>();
             for (int i = 0; i < pages.Length; i++) pages[i] = Rect(PageNames[i].Replace(" ", ""), body, Vector2.zero, Vector2.one);
             BuildHome(); BuildCustomize(); BuildShop(); BuildTraining(); BuildNavigation();
-            modal = Panel("ModalOverlay", safe, Vector2.zero, Vector2.one, new Color(0.015f, 0.025f, 0.05f, 0.94f));
+            modal = Panel("ModalOverlay", root, Vector2.zero, Vector2.one, new Color(0.015f, 0.025f, 0.05f, 0.94f));
             modal.GetComponent<UnityEngine.UI.Image>().raycastTarget = true;
-            modalCard = Panel("ModalCard", modal, new Vector2(0.055f, 0.11f), new Vector2(0.945f, 0.89f), Surface);
+            var modalSafe = Rect("ModalSafeArea", modal, Vector2.zero, Vector2.one);
+            modalCard = Panel("ModalCard", modalSafe, new Vector2(0.055f, 0.11f), new Vector2(0.945f, 0.89f), Surface);
             Frame(modalCard, new Color32(79, 105, 126, 255));
             modal.gameObject.SetActive(false);
             toast = Panel("Notification", safe, new Vector2(0.08f, 0), new Vector2(0.92f, 0), Surface);
@@ -150,18 +161,20 @@ namespace TowerTrials
             Fit(player.rectTransform, new Vector2(0.14f, 0.18f), new Vector2(0.30f, 0.84f));
             goldText = Wallet(header, "Gold", catalog.goldIcon, new Vector2(0.315f, 0.02f), new Vector2(0.58f, 0.98f));
             gemsText = Wallet(header, "Gems", catalog.gemIcon, new Vector2(0.60f, 0.02f), new Vector2(0.835f, 0.98f));
-            var settings = MakeButton("Settings", header, "", ShowSettings, false);
+            var settings = FlatControl("Settings", header, ShowSettings);
             Fit(settings.GetComponent<RectTransform>(), new Vector2(0.85f, 0.02f), new Vector2(0.99f, 0.98f));
             Icon("SettingsIcon", settings.transform, catalog.settingsIcon, Vector2.one * 0.18f, Vector2.one * 0.82f);
         }
 
         private TMP_Text Wallet(Transform parent, string name, Sprite sprite, Vector2 min, Vector2 max)
         {
-            var button = MakeButton(name + "Wallet", parent, "", () => ShowPage(2), false);
+            var button = FlatControl(name + "Wallet", parent, () => ShowPage(2));
             Fit(button.GetComponent<RectTransform>(), min, max);
             Icon(name + "Icon", button.transform, sprite, new Vector2(0.05f, 0.18f), new Vector2(0.29f, 0.82f));
             TMP_Text value = Label(name + "Amount", button.transform, "", 32, White, GameTextRole.Number);
             value.alignment = TextAlignmentOptions.MidlineRight;
+            value.enableAutoSizing = true; value.fontSizeMin = 17; value.fontSizeMax = 36;
+            value.textWrappingMode = TextWrappingModes.NoWrap;
             Fit(value.rectTransform, new Vector2(0.32f, 0.05f), new Vector2(0.90f, 0.95f));
             return value;
         }
@@ -169,26 +182,25 @@ namespace TowerTrials
         private void BuildHome()
         {
             RectTransform home = pages[0];
+            chapterText = Label("Chapter", home, "", 32, Gold, GameTextRole.Action,
+                new Vector2(0, 0.965f), new Vector2(0.76f, 1.026f));
+            GameUiTheme.Crown(home, new Vector2(0.82f, 0.995f), Vector2.zero, 43);
+            collectionText = Label("CrownTotal", home, "", 32, GameUiTheme.CrownGold, GameTextRole.Number,
+                new Vector2(0.85f, 0.965f), new Vector2(1, 1.026f));
+            chapterText.alignment = TextAlignmentOptions.MidlineLeft;
+            collectionText.alignment = TextAlignmentOptions.MidlineRight;
             heroName = Label("EquippedHeroName", home, "", 46, White, GameTextRole.Display);
             heroName.alignment = TextAlignmentOptions.Center;
             Fit(heroName.rectTransform, new Vector2(0.12f, 0.302f), new Vector2(0.88f, 0.35f));
-            powerText = Label("CollectionPower", home, "", 25, Muted);
+            powerText = Label("CollectionPower", home, "", 29, White);
+            powerText.enableAutoSizing = true; powerText.fontSizeMin = 21; powerText.fontSizeMax = 29;
+            powerText.textWrappingMode = TextWrappingModes.NoWrap;
             powerText.alignment = TextAlignmentOptions.Center;
             Fit(powerText.rectTransform, new Vector2(0.05f, 0.267f), new Vector2(0.95f, 0.301f));
-            var rotate = Label("RotationHint", home, "Drag to rotate", 22, Muted);
-            rotate.alignment = TextAlignmentOptions.Center;
-            Fit(rotate.rectTransform, new Vector2(0.3f, 0.945f), new Vector2(0.7f, 0.98f));
             var training = MakeButton("PowerTraining", home, "Train power\n+20%", ShowPowerTraining, false, 28);
-            Fit((RectTransform)training.transform, new Vector2(0.005f, 0.79f), new Vector2(0.25f, 0.93f));
+            Fit((RectTransform)training.transform, new Vector2(0.005f, 0.80f), new Vector2(0.195f, 0.92f));
             var goldTraining = MakeButton("GoldTraining", home, "Train gold\n+10%", ShowGoldTraining, false, 28);
-            Fit((RectTransform)goldTraining.transform, new Vector2(0.75f, 0.63f), new Vector2(0.995f, 0.77f));
-#if UNITY_EDITOR
-            if (Application.isPlaying)
-            {
-                var reset = MakeButton("DeveloperResetProgress", home, "DEV: Reset to zero", ResetForDevelopment, false, 24);
-                Fit((RectTransform)reset.transform, new Vector2(0.005f, 0.705f), new Vector2(0.25f, 0.775f));
-            }
-#endif
+            Fit((RectTransform)goldTraining.transform, new Vector2(0.005f, 0.67f), new Vector2(0.195f, 0.79f));
             var daily = MakeButton("DailyGift", home, "", ClaimDaily, false);
             Fit(daily.GetComponent<RectTransform>(), new Vector2(0.81f, 0.79f), new Vector2(0.995f, 0.93f));
             Icon("DailyGiftIcon", daily.transform, catalog.dailyIcon, new Vector2(0.26f, 0.36f), new Vector2(0.74f, 0.92f));
@@ -246,22 +258,22 @@ namespace TowerTrials
             scroll.verticalScrollbar = scrollbar;
             scroll.verticalScrollbarVisibility = UnityEngine.UI.ScrollRect.ScrollbarVisibility.AutoHide;
             details = Rect("SelectedEquipment", panel, new Vector2(0.025f, 0.015f), new Vector2(0.975f, 0.195f));
-            ownedText = Label("OwnedCount", pages[1], "", 25, Muted);
+            ownedText = Label("OwnedCount", pages[1], "", 27, White);
             ownedText.alignment = TextAlignmentOptions.Center;
-            Fit(ownedText.rectTransform, new Vector2(0.2f, 0.475f), new Vector2(0.8f, 0.51f));
+            Fit(ownedText.rectTransform, new Vector2(0.04f, 0.475f), new Vector2(0.96f, 0.52f));
         }
 
         private void BuildShop()
         {
-            var intro = Label("ChestExplanation", pages[2], "Clear keeps to earn gold and gems.\nChoose a chest. Make its reward yours.", 32, Muted);
-            Fit(intro.rectTransform, new Vector2(0.015f, 0.87f), new Vector2(0.985f, 0.985f));
+            var intro = Label("ChestExplanation", pages[2], "Chests give you a missing item from the rolled rarity.\nComplete that tier and repeats pay gold.", 32, White);
+            Fit(intro.rectTransform, new Vector2(0.015f, 0.89f), new Vector2(0.985f, 1.05f));
             for (int i = 0; i < catalog.chests.Length; i++)
             {
                 HeroChest chest = catalog.chests[i];
                 Color color = HeroCenterCatalog.RarityColor(chest.rarity);
                 int column = i % 2, row = i / 2;
-                RectTransform card = Panel(chest.id, pages[2], new Vector2(column * 0.51f, 0.465f - row * 0.415f),
-                    new Vector2(column * 0.51f + 0.49f, 0.855f - row * 0.415f), Surface);
+                RectTransform card = Panel(chest.id, pages[2], new Vector2(column * 0.51f, 0.455f - row * 0.43f),
+                    new Vector2(column * 0.51f + 0.49f, 0.865f - row * 0.43f), Surface);
                 Frame(card, color);
                 Label("ChestRarity", card, chest.rarity.ToString().ToUpperInvariant(), 24, color, GameTextRole.Action,
                     new Vector2(0.08f, 0.88f), new Vector2(0.92f, 0.97f));
@@ -279,9 +291,6 @@ namespace TowerTrials
                 odds.alignment = TextAlignmentOptions.Center;
                 odds.enableAutoSizing = true; odds.fontSizeMin = 24; odds.fontSizeMax = 32;
             }
-            var note = Label("DuplicatePolicy", pages[2], "Duplicates turn into gold. All rewards are saved on this device.", 23, Muted);
-            note.alignment = TextAlignmentOptions.Center;
-            Fit(note.rectTransform, Vector2.zero, new Vector2(1, 0.043f));
         }
 
         private void BuildTraining()
@@ -297,8 +306,10 @@ namespace TowerTrials
         {
             var card = Panel(name + "TrainingCard", pages[TrainingPage], new Vector2(0.015f, bottom), new Vector2(0.985f, bottom + 0.435f), Surface);
             Frame(card, new Color32(79, 105, 126, 255));
-            Icon(name + "Icon", card, icon, new Vector2(0.055f, 0.64f), new Vector2(0.19f, 0.91f));
-            Label("Heading", card, name + " training", 48, White, GameTextRole.Display, new Vector2(0.22f, 0.66f), new Vector2(0.95f, 0.94f));
+            var image = Icon(name + "Icon", card, icon, new Vector2(0.055f, 0.68f), new Vector2(0.19f, 0.90f));
+            if (name == "Power") CrossedSwords(image);
+            Label("Heading", card, name + " training", 48, White, GameTextRole.Display, new Vector2(0.22f, 0.66f),
+                new Vector2(0.95f, 0.92f)).alignment = TextAlignmentOptions.MidlineLeft;
             status = Label("RankAndBonus", card, "", 32, Gold, GameTextRole.Number, new Vector2(0.07f, 0.49f), new Vector2(0.94f, 0.65f));
             Label("Effect", card, description, 29, Muted, GameTextRole.Body, new Vector2(0.07f, 0.29f), new Vector2(0.94f, 0.49f));
             button = MakeButton("Train" + name + "Rank", card, "", upgrade, true, 32);
@@ -307,7 +318,8 @@ namespace TowerTrials
 
         private void RefreshTraining()
         {
-            powerTrainingStatus.text = "Rank " + profile.powerRank + "   /   Starting power " + GameUiTheme.Number(profile.CombatStartingPower(catalog));
+            powerTrainingStatus.text = "Rank " + profile.powerRank + "    Power " + GameUiTheme.Number(profile.CombatStartingPower(catalog)) +
+                (profile.powerRank < HeroProfile.MaxPowerRank ? "  >  " + GameUiTheme.Number(profile.NextCombatStartingPower(catalog)) : "");
             goldTrainingStatus.text = "Rank " + profile.goldRank + "   /   Gold income +" + profile.GoldBonusPercent + "%";
             SetTrainingOffer(trainPower, profile.powerRank >= HeroProfile.MaxPowerRank, profile.PowerUpgradeCost);
             SetTrainingOffer(trainGold, profile.goldRank >= HeroProfile.MaxGoldRank, profile.GoldUpgradeCost);
@@ -317,6 +329,30 @@ namespace TowerTrials
         {
             button.interactable = !maximum && profile.gold >= cost;
             button.GetComponentInChildren<TMP_Text>().text = maximum ? "Maximum rank" : "Train / " + GameUiTheme.Number(cost) + " gold";
+        }
+
+        private static UnityEngine.UI.Button FlatControl(string name, Transform parent, UnityEngine.Events.UnityAction action)
+        {
+            var surface = Panel(name, parent, Vector2.zero, Vector2.one, Color.white);
+            var button = surface.gameObject.AddComponent<UnityEngine.UI.Button>();
+            button.targetGraphic = surface.GetComponent<UnityEngine.UI.Image>();
+            button.targetGraphic.raycastTarget = true;
+            var colors = button.colors;
+            colors.normalColor = Color.clear;
+            colors.selectedColor = colors.highlightedColor = new Color32(69, 98, 113, 155);
+            colors.pressedColor = new Color32(92, 122, 132, 190);
+            button.colors = colors;
+            button.onClick.AddListener(GameAudio.Click);
+            button.onClick.AddListener(action);
+            return button;
+        }
+
+        private static void CrossedSwords(UnityEngine.UI.Image icon)
+        {
+            icon.enabled = false;
+            var blades = Rect("Swords", icon.transform, Vector2.zero, Vector2.one).gameObject.AddComponent<GameUiShape>();
+            blades.Configure(GameUiShape.Shape.Blades, GameUiTheme.CrownGold);
+            blades.raycastTarget = false;
         }
 
         private void BuildNavigation()
@@ -330,10 +366,12 @@ namespace TowerTrials
             {
                 int targetPage = order[i];
                 string name = PageNames[targetPage];
-                var button = MakeButton("GoTo" + name.Replace(" ", ""), nav, "", () => ShowPage(targetPage), false);
+                var button = FlatControl("GoTo" + name.Replace(" ", ""), nav, () => ShowPage(targetPage));
+                Panel("ActiveTab", button.transform, new Vector2(0.10f, 1), new Vector2(0.90f, 1), GameUiTheme.CrownGold).offsetMin = Vector2.down * 5;
                 Fit(button.GetComponent<RectTransform>(), new Vector2((float)i / order.Length + 0.009f, 0.04f), new Vector2((i + 1f) / order.Length - 0.009f, 0.96f));
                 navFaces[targetPage] = button.targetGraphic;
-                Icon("TabIcon", button.transform, icons[i], new Vector2(0.38f, 0.43f), new Vector2(0.62f, 0.91f));
+                var icon = Icon("TabIcon", button.transform, icons[i], new Vector2(0.35f, 0.43f), new Vector2(0.65f, 0.91f));
+                if (targetPage == TrainingPage) CrossedSwords(icon);
                 var label = Label("TabLabel", button.transform, name, 31, White, GameTextRole.Action);
                 navLabels[targetPage] = label;
                 label.alignment = TextAlignmentOptions.Center;
@@ -349,21 +387,21 @@ namespace TowerTrials
             {
                 pages[i].gameObject.SetActive(i == page);
                 bool active = i == page;
-                navLabels[i].color = active ? White : Muted;
-                ((GameUiShape)navFaces[i]).SetArtwork(active ? catalog.beveledButton : catalog.secondaryButton, true, active ? 4 : 1.5f);
-                var button = navFaces[i].GetComponentInParent<UnityEngine.UI.Button>();
+                navLabels[i].color = active ? GameUiTheme.CrownGold : Muted;
+                navFaces[i].transform.Find("ActiveTab").gameObject.SetActive(active);
+                var button = navFaces[i].GetComponent<UnityEngine.UI.Button>();
                 var palette = button.colors;
-                palette.normalColor = active ? new Color32(182, 116, 103, 255) : new Color32(192, 196, 191, 255);
-                palette.highlightedColor = active ? new Color32(218, 148, 127, 255) : Color.white;
-                palette.selectedColor = palette.highlightedColor;
+                palette.normalColor = active ? new Color32(25, 49, 62, 255) : Color.clear;
                 button.colors = palette;
             }
             title.text = PageNames[page];
+            title.alignment = TextAlignmentOptions.MidlineLeft;
+            title.enableAutoSizing = true; title.fontSizeMin = 42; title.fontSizeMax = 74;
             bool showPortrait = page == 0 || page == 1;
             heroRect.gameObject.SetActive(showPortrait);
             if (showPortrait)
             {
-                Fit(heroRect, new Vector2(0.01f, page == 0 ? 0.33f : 0.49f), new Vector2(0.99f, 1.015f));
+                Fit(heroRect, new Vector2(0.01f, page == 0 ? 0.363f : 0.52f), new Vector2(0.99f, 1.02f));
                 preview.Show(catalog, profile); Canvas.ForceUpdateCanvases(); preview.Resize();
             }
             if (page == 1) ShowCategory(category);
@@ -385,9 +423,14 @@ namespace TowerTrials
                 var button = MakeButton("Item_" + item.id, inventoryContent, "", () => SelectEquipment(item.id), false);
                 RectTransform rect = button.GetComponent<RectTransform>();
                 var edge = Frame(rect, color); itemBorders[item.id] = edge;
-                Icon("EquipmentArt", rect, item.icon, new Vector2(0.18f, 0.28f), new Vector2(0.82f, 0.96f));
-                Label("EquipmentName", rect, item.title, 30, White, GameTextRole.Action, new Vector2(0.045f, 0.15f), new Vector2(0.955f, 0.37f)).alignment = TextAlignmentOptions.Center;
-                var state = Label("Ownership", rect, "", 25, color, GameTextRole.Body, new Vector2(0.03f, 0.015f), new Vector2(0.97f, 0.16f));
+                Icon("EquipmentArt", rect, item.icon, new Vector2(0.18f, 0.39f), new Vector2(0.82f, 0.975f));
+                var caption = Label("EquipmentName", rect, item.title, 30, White, GameTextRole.Action, new Vector2(0.04f, 0.19f), new Vector2(0.96f, 0.41f));
+                caption.alignment = TextAlignmentOptions.Center;
+                caption.enableAutoSizing = true; caption.fontSizeMin = 21; caption.fontSizeMax = 30;
+                caption.textWrappingMode = TextWrappingModes.NoWrap;
+                var state = Label("Ownership", rect, "", 25, Color.Lerp(color, White, 0.35f), GameTextRole.Body, new Vector2(0.02f, 0.018f), new Vector2(0.98f, 0.205f));
+                state.enableAutoSizing = true; state.fontSizeMin = 19; state.fontSizeMax = 25;
+                state.textWrappingMode = TextWrappingModes.NoWrap;
                 state.alignment = TextAlignmentOptions.Center; itemStates[item.id] = state;
             }
             inventoryContent.anchoredPosition = Vector2.zero;
@@ -404,7 +447,7 @@ namespace TowerTrials
             RefreshItemStates(); ClearChildren(details);
             Color color = HeroCenterCatalog.RarityColor(selected.rarity);
             Label("SelectionName", details, selected.title, 31, White, GameTextRole.Action, new Vector2(0.015f, 0.46f), new Vector2(0.65f, 1));
-            Label("SelectionDescription", details, selected.rarity + "  /  " +
+            var comparison = Label("SelectionDescription", details, selected.rarity + "  /  " +
                 (selected.PowerBonusPercent > 0 ? selected.PowerBonusLabel + " when equipped" : selected.description),
                 23, color, GameTextRole.Body, new Vector2(0.015f, 0.02f), new Vector2(0.65f, 0.48f));
             bool owned = profile.Owns(selected.id), equipped = profile.Equipped(selected.slot) == selected.id;
@@ -419,6 +462,13 @@ namespace TowerTrials
             if (selected.slot == EquipmentSlot.Skin) sample.skin = selected.id;
             else if (selected.slot == EquipmentSlot.Armor) sample.armor = selected.id;
             else sample.weapon = selected.id;
+            if (selected.slot != EquipmentSlot.Skin)
+            {
+                if (!sample.Owns(selected.id)) sample.owned.Add(selected.id);
+                comparison.text = selected.rarity + (selected.PowerBonusPercent == 0 ? "" : " +" + selected.PowerBonusPercent + "%") + "    Power " + GameUiTheme.Number(profile.CombatStartingPower(catalog)) +
+                    "  >  " + GameUiTheme.Number(sample.CombatStartingPower(catalog));
+                comparison.enableAutoSizing = true; comparison.fontSizeMin = 18; comparison.fontSizeMax = 27;
+            }
             preview.Show(catalog, sample);
         }
 
@@ -464,8 +514,21 @@ namespace TowerTrials
                 (profile.EquipmentBonusPercent(catalog) > 0 ? "   /   GEAR +" + profile.EquipmentBonusPercent(catalog) + "%" : "") + "   /   RANK " + profile.powerRank +
                 "   /   " + profile.completedStages.Count + " OF " + CampaignConfig.StageCount + " KEEPS";
             RunSave run = GameSave.Read<RunSave>("TowerTrials.Run.v1", value => RunSave.SupportsVersion(value.version));
-            int stage = run == null ? profile.HighestUnlockedStage : Mathf.Clamp(run.stageIndex, 0, CampaignConfig.StageCount - 1);
-            adventureText.text = "Continue / " + (stage + 1).ToString("00");
+            bool finished = run?.clearedMasks != null && run.clearedMasks.Length == CampaignConfig.TowersPerStage &&
+                Array.TrueForAll(run.clearedMasks, mask => mask == 7);
+            adventureStage = run == null || finished ? profile.HighestUnlockedStage :
+                Mathf.Clamp(run.stageIndex, 0, profile.HighestUnlockedStage);
+            freshAttempt = run == null || finished || run.failed || run.startingPower != profile.CombatStartingPower(catalog);
+            if (page == 0)
+            {
+                title.text = CampaignConfig.KeepName(adventureStage);
+                title.alignment = TextAlignmentOptions.BottomLeft;
+            }
+            chapterText.text = CampaignConfig.Chapter(adventureStage) + "   /   Keep " + (adventureStage + 1).ToString("00");
+            chapterText.color = GameUiTheme.ChapterColors[adventureStage / 6];
+            collectionText.text = profile.TotalCrowns + " / 120";
+            adventureText.text = finished ? (profile.completedStages.Count == CampaignConfig.StageCount ? "Replay keep" : "Next keep") :
+                run == null ? "Begin adventure" : freshAttempt ? "Restart keep" : "Resume keep";
             for (int i = 0; i < 3; i++)
             {
                 HeroEquipment item = catalog.Find(profile.Equipped((EquipmentSlot)i));
@@ -556,6 +619,11 @@ namespace TowerTrials
         {
             if (openingChest) return;
             ClearChildren(modalCard); modal.gameObject.SetActive(true);
+#if UNITY_EDITOR
+            // Keep the destructive editor shortcut away from regular play controls.
+            var reset = MakeButton("DeveloperResetProgress", modalCard, "DEV reset", ResetForDevelopment, false, 24);
+            Fit((RectTransform)reset.transform, new Vector2(0.015f, 0.895f), new Vector2(0.235f, 0.97f));
+#endif
             GameUi.Settings(modalCard, CloseModal, () => ShowInformation("How to play", GameUi.HelpText),
                 () => ShowInformation("About & privacy", GameUi.AboutText));
         }
@@ -606,7 +674,8 @@ namespace TowerTrials
         {
             ClearChildren(modalCard); modal.gameObject.SetActive(true);
             GameUi.Label("InformationTitle", modalCard, heading, 60, White, new Vector2(0.06f, 0.85f), new Vector2(0.94f, 0.97f), GameTextRole.Display);
-            GameUi.Label("InformationText", modalCard, copy, 34, Muted, new Vector2(0.09f, 0.20f), new Vector2(0.91f, 0.84f));
+            var info = GameUi.Label("InformationText", modalCard, copy, 34, Muted, new Vector2(0.09f, 0.20f), new Vector2(0.91f, 0.84f));
+            info.enableAutoSizing = true; info.fontSizeMin = 22; info.fontSizeMax = 34;
             Fit((RectTransform)MakeButton("InformationBack", modalCard, "Back", ShowSettings, true).transform,
                 new Vector2(0.16f, 0.055f), new Vector2(0.84f, 0.16f));
         }
@@ -615,22 +684,46 @@ namespace TowerTrials
         {
             if (openingChest || loading) return;
             ClearChildren(modalCard); modal.gameObject.SetActive(true);
-            GameUi.Label("JourneyTitle", modalCard, "Your journey", 64, White, new Vector2(0.06f, 0.87f), new Vector2(0.94f, 0.98f), GameTextRole.Display);
-            GameUi.Label("JourneyProgress", modalCard, profile.completedStages.Count + " / 24 keeps cleared / First clears earn gold & gems", 28, Muted,
-                new Vector2(0.06f, 0.79f), new Vector2(0.94f, 0.87f));
-            for (int i = 0; i < CampaignConfig.StageCount; i++)
+            GameUi.Label("JourneyTitle", modalCard, "Your journey", 62, White,
+                new Vector2(0.06f, 0.905f), new Vector2(0.94f, 0.992f), GameTextRole.Display);
+            GameUi.Label("JourneyProgress", modalCard, profile.completedStages.Count + " / 24 keeps    " +
+                profile.TotalCrowns + " / 120 crowns", 32, GameUiTheme.CrownGold,
+                new Vector2(0.06f, 0.853f), new Vector2(0.94f, 0.911f), GameTextRole.Action);
+            for (int chapter = 0; chapter < 4; chapter++)
             {
-                int stage = i, column = i % 4, row = i / 4;
-                bool completed = profile.completedStages.Contains(i), unlocked = i <= profile.HighestUnlockedStage;
-                string caption = (i + 1).ToString("00") + "\n" + (completed ? "Cleared" : unlocked ? "Ready" : "Locked");
-                var button = MakeButton("SelectStage_" + i, modalCard, caption, () =>
+                float bottom = 0.68f - chapter * 0.17f;
+                int first = chapter * 6;
+                var heading = Label("Region", modalCard, CampaignConfig.Chapter(first), 38,
+                    GameUiTheme.ChapterColors[chapter], GameTextRole.Display, new Vector2(0.045f, bottom + 0.103f),
+                    new Vector2(0.95f, bottom + 0.163f));
+                heading.alignment = TextAlignmentOptions.MidlineLeft;
+                for (int column = 0; column < 6; column++)
                 {
-                    PlayerPrefs.SetInt(CampaignConfig.SelectedStageKey, stage);
-                    StartAdventure();
-                }, unlocked && !completed, 30);
-                button.interactable = unlocked;
-                Fit((RectTransform)button.transform, new Vector2(0.07f + column * 0.22f, 0.68f - row * 0.105f),
-                    new Vector2(0.27f + column * 0.22f, 0.78f - row * 0.105f));
+                    int stage = first + column;
+                    bool cleared = profile.completedStages.Contains(stage), unlocked = stage <= profile.HighestUnlockedStage;
+                    float left = 0.036f + column * 0.156f;
+                    var button = MakeButton("SelectStage_" + stage, modalCard, (stage + 1).ToString("00"), () =>
+                    {
+                        PlayerPrefs.SetInt(CampaignConfig.SelectedStageKey, stage);
+                        StartAdventure();
+                    }, unlocked && !cleared, 37);
+                    button.interactable = unlocked;
+                    Fit((RectTransform)button.transform, new Vector2(left, bottom), new Vector2(left + 0.147f, bottom + 0.102f));
+                    if (cleared || !unlocked)
+                        Fit(button.GetComponentInChildren<TMP_Text>().rectTransform, new Vector2(0, 0.39f), new Vector2(1, 0.92f));
+                    if (!unlocked)
+                    {
+                        var padlock = Rect("Locked", button.transform, new Vector2(0.26f, 0.11f), new Vector2(0.74f, 0.42f)).gameObject.AddComponent<GameUiShape>();
+                        padlock.Configure(GameUiShape.Shape.Lock, Muted);
+                        padlock.raycastTarget = false;
+                    }
+                    if (cleared)
+                    {
+                        GameUiTheme.Crown(button.transform, new Vector2(0.29f, 0.28f), Vector2.zero, 30);
+                        GameUi.Label("Best", button.transform, profile.bestCrowns[stage] + "/5", 24, GameUiTheme.CrownGold,
+                            new Vector2(0.4f, 0.13f), new Vector2(0.89f, 0.44f), GameTextRole.Action);
+                    }
+                }
             }
             Fit((RectTransform)MakeButton("CloseJourney", modalCard, "Back to hero", CloseModal, false, 34).transform,
                 new Vector2(0.16f, 0.025f), new Vector2(0.84f, 0.135f));
@@ -649,15 +742,24 @@ namespace TowerTrials
             {
                 ClearChildren(modalCard); modal.gameObject.SetActive(true);
                 GameUi.Label("WelcomeTitle", modalCard, "Pick your battles", 64, White, new Vector2(0.06f, 0.83f), new Vector2(0.94f, 0.96f), GameTextRole.Display);
-                GameUi.Label("WelcomeRules", modalCard, "Tap a guard or swipe right toward its room. Hold a guard to preview the fight.\n\nChoose a red number lower than your blue power. Win to absorb its power and earn gold.\n\nClear five towers to take the keep. Spend gold on training between attempts.", 35, Muted, new Vector2(0.09f, 0.24f), new Vector2(0.91f, 0.81f));
+                var rules = GameUi.Label("WelcomeRules", modalCard, "Hold a guard to preview. Release to strike or slide left to cancel. Beat a lower number to absorb its power. A tie defeats you.\n\nTap Surge for 50% more power on one strike per tower. Try it on the crowned guard first.\n\nFollow each crown order. Clear all five towers to earn a gem for every crown above your best.", 35, Muted, new Vector2(0.09f, 0.24f), new Vector2(0.91f, 0.81f));
+                rules.enableAutoSizing = true; rules.fontSizeMin = 24; rules.fontSizeMax = 35;
                 Fit((RectTransform)MakeButton("BeginAdventure", modalCard, "Begin adventure", () =>
                 { PlayerPrefs.SetInt("HeroWars.LearnedRules", 1); StartAdventure(); }, true, 36).transform,
                     new Vector2(0.10f, 0.08f), new Vector2(0.90f, 0.19f));
                 return;
             }
+            if (freshAttempt && !PlayerPrefs.HasKey(CampaignConfig.SelectedStageKey))
+                PlayerPrefs.SetInt(CampaignConfig.SelectedStageKey, adventureStage);
             profile.Save(); loading = true;
             adventureText.text = "Entering keep...";
             SceneManager.LoadSceneAsync("TowerPrototype");
+        }
+
+        public static void ReturnToTraining()
+        {
+            openTraining = true;
+            ReturnToHeroCenter();
         }
 
         public static void ReturnToHeroCenter()
@@ -705,7 +807,9 @@ namespace TowerTrials
             lastScreen = screen; lastSafeArea = Screen.safeArea;
             GameUi.ConfigureScaler(safe.GetComponentInParent<UnityEngine.UI.CanvasScaler>());
             Canvas.ForceUpdateCanvases();
+            GameUi.FitPainting(gallery, screen);
             GameUi.FitSafeArea(safe);
+            GameUi.FitSafeArea((RectTransform)modalCard.parent);
         }
 
         private UnityEngine.UI.Button MakeButton(string name, Transform parent, string text, UnityEngine.Events.UnityAction callback, bool primary, float fontSize = 30)

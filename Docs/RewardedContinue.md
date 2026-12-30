@@ -1,8 +1,6 @@
 # Reserved rewarded-continue placement
 
-The defeat card offers **Watch ad & continue** and **Retry**. The ad option preserves the hero's power and every previously cleared room; Retry starts the keep from the beginning. Cleared stages still use their existing Next stage / Play again action.
-
-No ad provider or account is configured yet. The placement stays visible with an unavailable message and a disabled ad button. Retry works immediately. There is no timer-based simulated reward, automatic ad, ad SDK, advertising identifier, network call or additional permission in this change.
+The offline defeat card offers **Retry keep** and **Main menu**. Retry starts the keep from the beginning. The continue placement appears in the retry slot only while an ad is available or in progress. No provider or account is configured.
 
 ## Connect an ad provider later
 
@@ -16,7 +14,7 @@ Implement `TowerTrials.IRewardedContinueProvider` and call `RewardedContinueAds.
 
 If an SDK reports closure and reward separately or out of order, the adapter must join those events before completing. Do not infer a reward from elapsed time, an impression, a click or closure alone. Always finish failed/cancelled SDK shows too, so subsequent ad requests can proceed. SDK callbacks may arrive on worker threads; the bridge records their result atomically, and the controller applies gameplay and saves on Unity's main thread.
 
-Only one show can be pending. Duplicate callbacks cannot issue a second revive. Retry, scene exit and provider replacement invalidate the pending gameplay request, so a late reward cannot affect a different run. Reviving clears only the failed flag and immediately saves that same checkpoint; it does not grant power or currency.
+Only one show can be pending. Duplicate callbacks cannot issue a second revive. Retry, scene exit and provider replacement invalidate the pending gameplay request, so a late reward cannot affect a different run. A confirmed reward adds 20% of current power, rounded up, and immediately saves the revived checkpoint. It retains the existing strike order, cleared rooms and Surge usage. It grants no currency.
 
 When adding an actual SDK, also update privacy/consent handling, SDK-specific platform settings, store disclosures and native build validation. The current offline Android postprocessor removes Internet permission from release builds; revise that behavior deliberately when enabling real ads. Use the provider's official test IDs for device testing and the publisher's IDs for production. The current reserved placement is not a live advertising integration.
 

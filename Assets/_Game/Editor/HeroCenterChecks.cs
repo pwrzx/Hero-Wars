@@ -89,6 +89,10 @@ public static class HeroCenterChecks
                 motion.UseHeroLoadout(catalog, new HeroProfile { skin = skin.id, armor = "armor.oak", weapon = "weapon.sword1" });
                 Animator animator = owner.GetComponentInChildren<Animator>();
                 Transform hand = owner.GetComponentsInChildren<Transform>().First(t => t.name == "CC_Base_R_Hand");
+                check(motion.SwordTip.parent.name == "Equipped_weapon.sword1", "Trail follows the equipped weapon: " + skin.id);
+                check(Mathf.Abs(motion.SwordTip.localPosition.y -
+                    HeroAppearance.LocalBoundsOf(motion.SwordTip.parent.gameObject).max.y) < 0.001f,
+                    "Trail starts at the blade tip: " + skin.id);
                 float originalSpeed = animator.speed;
                 for (int attack = 0; attack < 2; attack++)
                 {

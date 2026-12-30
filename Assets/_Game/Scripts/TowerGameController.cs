@@ -29,9 +29,21 @@ namespace TowerTrials
         private RectTransform canvasRect, safeArea, resultPanel;
         private RectTransform pausePanel, pauseCard;
         private RectTransform resultCard;
-        private TMP_Text powerLabel, resultTitle, resultDetail;
+        private TMP_Text powerLabel, resultTitle, resultDetail, gainLabel;
+        private RectTransform gainRect;
+        private CanvasGroup gainGroup;
+        private int fightingRoom = -1;
         private TMP_Text reviveDetail, reviveStatus, aimHint;
         private SwipeAttackInput attackInput;
+        private TMP_Text surgeLabel, contractText, towerLabel;
+        private GameButton surgeButton, retryNow;
+        private readonly List<GameUiShape> progressCrowns = new List<GameUiShape>();
+        private bool surgeArmed, offerTraining;
+        private RectTransform battleOrders;
+        private readonly List<GameUiShape> resultCrowns = new List<GameUiShape>();
+        private int crownReward;
+        private static readonly Color GuardRed = new Color32(137, 36, 44, 255);
+        private static readonly Color VictoryGreen = new Color32(136, 234, 184, 255);
         private int selectedRoom = -1;
         internal float TapSlop => swipeThreshold * Screen.width / 2160f;
         public bool CanAim => !preview && !paused && !busy && Run != null && !Run.Failed && !Run.Complete;
@@ -78,6 +90,9 @@ namespace TowerTrials
             public RectTransform rect;
             public Vector3 offset;
             public bool hidden;
+            public GameUiShape face, rim, crown;
+            public CanvasGroup opacity;
+            public int tower = -1, room = -1;
         }
 
         public void Configure(CampaignConfig config, Camera camera)
@@ -101,6 +116,7 @@ namespace TowerTrials
                 saved = null;
             }
             else stageIndex = saved == null ? highestStage : Mathf.Clamp(saved.stageIndex, 0, campaign.stages.Length - 1);
+            crownReward = 0;
             rewardGranted = false;
             if (saved == null || saved.stageIndex != stageIndex || saved.startingPower != startingPower ||
                 !StageRun.TryRestore(campaign.stages[stageIndex], saved, out var restored))
@@ -145,17 +161,32 @@ namespace TowerTrials
                 GameUi.ConfigureScaler(safeArea.GetComponentInParent<UnityEngine.UI.CanvasScaler>());
                 Canvas.ForceUpdateCanvases();
                 GameUi.FitSafeArea(safeArea);
+                GameUi.FitSafeArea((RectTransform)pauseCard.parent);
+                resultCard.anchorMin = resultCard.anchorMax = (safeArea.anchorMin + safeArea.anchorMax) * 0.5f;
                 gameCamera.orthographicSize = Mathf.Max(6.4f, 3.9f / gameCamera.aspect);
                 Canvas.ForceUpdateCanvases();
             }
             foreach (Badge badge in badges)
             {
                 if (badge.rect == null) continue;
-                bool visible = !badge.hidden && badge.target != null && badge.target.gameObject.activeInHierarchy;
+                bool visible = (badge.tower < 0 || badge.tower == Run.TowerIndex) && !badge.hidden && badge.target != null && badge.target.gameObject.activeInHierarchy;
                 badge.rect.gameObject.SetActive(visible);
                 if (!visible) continue;
+                // Let the swing pass across the floors above and below without
+                // drawing their numbers across the weapon or the hero's face.
+                if (badge.tower >= 0)
+                {
+                    float alpha = fightingRoom >= 0 && fightingRoom != badge.room ? 0.27f : 1;
+                    badge.opacity.alpha = Mathf.MoveTowards(badge.opacity.alpha, alpha, Time.deltaTime * 7);
+                }
                 Vector3 position = badge.target.TransformPoint(badge.offset);
-                if (badge.target == hero && busy) position += Vector3.up * 0.4f;
+                if (badge.target == hero && busy)
+                {
+                    // Keep power in the open gap instead of over the next guard.
+                    float away = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(HomeX, ActiveX - 1, hero.position.x));
+                    position.x = Mathf.Lerp(position.x, -0.99f, away);
+                    position.y -= away * 0.29f;
+                }
                 Vector3 screen = gameCamera.WorldToScreenPoint(position);
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 point);
                 badge.rect.anchoredPosition = point;
@@ -174,7 +205,9 @@ namespace TowerTrials
             }
             presentation = new GameObject("Presentation").transform;
             presentation.SetParent(transform, false);
-            towers.Clear(); badges.Clear(); progress.Clear();
+            fightingRoom = -1;
+            towers.Clear(); badges.Clear(); progress.Clear(); progressCrowns.Clear(); resultCrowns.Clear();
+            surgeArmed = offerTraining = false;
             lastScreen = Vector2.zero;
             BuildWorld();
             BuildHud();
@@ -186,14 +219,13 @@ namespace TowerTrials
 
         private void BuildWorld()
         {
-            // Original Blender exports are the single source of geometry for both characters and rooms.
             var backdrop = new GameObject("PaintedBackdrop").AddComponent<GameBackdrop>();
             backdrop.transform.SetParent(presentation, false);
-            backdrop.Configure(gameCamera);
+            backdrop.Configure(gameCamera, stageIndex / 6);
             if (!preview)
             {
                 feedback = presentation.gameObject.AddComponent<CombatFeedback>();
-                feedback.Configure(gameCamera, feedbackIntensity);
+                feedback.Configure(gameCamera, feedbackIntensity, stageIndex / 6);
                 combatAudio = presentation.gameObject.AddComponent<CombatAudio>();
                 combatAudio.Configure(feedbackVolume);
             }
@@ -202,14 +234,11 @@ namespace TowerTrials
             home.position = new Vector3(HomeX, FloorY, 0);
             Model("HeroBalcony", home, Vector3.zero, 1);
             Model("TowerFoundation", home, Vector3.zero, 1);
-            hero = Model("Knight", presentation, new Vector3(HomeX, FloorY + 0.12f, -0.12f), 0.78f);
+            hero = Model("Knight", presentation, new Vector3(HomeX, FloorY + 0.12f, -0.12f), 0.86f);
             hero.localRotation = Quaternion.Euler(0, 180 - characterFacingAngle, 0);
             heroMotion = hero.GetComponent<CharacterMotion>();
-            if (!preview)
-            {
-                HeroCenterCatalog catalog = HeroCenterCatalog.Load();
-                if (catalog != null) heroMotion.UseHeroLoadout(catalog, HeroProfile.Load(catalog));
-            }
+            HeroCenterCatalog catalog = HeroCenterCatalog.Load();
+            heroMotion.UseHeroLoadout(catalog, HeroProfile.Load(catalog));
 
             for (int t = 0; t < Run.Definition.towers.Length; t++)
             {
@@ -242,8 +271,13 @@ namespace TowerTrials
                     marker.gameObject.SetActive(false);
                     view.markers[r] = marker.gameObject;
                     if (defeated) continue;
-                    Transform enemy = Model("Goblin", view.root, new Vector3(0.12f, roomY + 0.12f, -0.12f), 0.86f);
-                    enemy.localRotation = Quaternion.Euler(0, 180 + characterFacingAngle, 0);
+                    // Rank is local to the original tower, so restoring a partial run preserves each guard.
+                    var powers = Run.Definition.towers[t].enemies;
+                    int weaker = 0;
+                    foreach (var power in powers) if (power < powers[r]) weaker++;
+                    int rank = count == 1 ? 2 : (2 * weaker + (count - 1) / 2) / (count - 1);
+                    Transform enemy = Model("Goblin", view.root, new Vector3(0.12f, roomY + 0.12f, -0.12f), 0.805f, rank);
+                    enemy.localRotation = Quaternion.Euler(0, 180 + characterFacingAngle * 0.72f, 0);
                     enemy.SetParent(view.rooms[r], true);
                     view.enemies[r] = enemy;
                     view.motions[r] = enemy.GetComponent<CharacterMotion>();
@@ -280,14 +314,30 @@ namespace TowerTrials
             GameUi.ConfigureScaler(scaler);
             canvasRect = canvasGo.GetComponent<RectTransform>();
             var labels = Panel("PowerBadges", canvasRect, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
-            powerLabel = AddBadge(hero, new Vector3(0, 2.18f, 0), new Color(0.09f, 0.39f, 0.69f), labels, Run.Power);
+            gainRect = UiShape("PowerGainPlate", labels, GameUiShape.Shape.Plate, Ink, 9).rectTransform;
+            gainLabel = Text("PowerGain", gainRect, "", 43, GameUiTheme.CrownGold, GameTextRole.Number);
+            gainLabel.alignment = TextAlignmentOptions.Center;
+            gainLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            gainLabel.enableAutoSizing = true;
+            gainLabel.fontSizeMin = 22;
+            gainGroup = gainRect.gameObject.AddComponent<CanvasGroup>();
+            gainRect.gameObject.SetActive(false);
+            powerLabel = AddBadge(hero, new Vector3(0, 2.36f, 0), new Color(0.09f, 0.39f, 0.69f), labels, Run.Power);
             for (int t = Run.TowerIndex; t < towers.Count; t++)
             {
                 TowerView view = towers[t];
                 for (int r = 0; r < view.enemies.Length; r++)
                     if (view.enemies[r] != null)
-                        AddBadge(view.enemies[r], new Vector3(0, 1.68f, 0),
-                            new Color(0.62f, 0.12f, 0.18f), labels, Run.Definition.towers[t].enemies[r]);
+                    {
+                        AddBadge(view.enemies[r], new Vector3(0, 1.89f, 0), GuardRed, labels, Run.Definition.towers[t].enemies[r]);
+                        Badge badge = badges[badges.Count - 1];
+                        badge.tower = t;
+                        badge.room = r;
+                        var tab = UiShape("CrownTab", badge.rect, GameUiShape.Shape.Plate, Ink, 7).rectTransform;
+                        Place(tab, new Vector2(0, 0.5f), Vector2.one * 0.5f, new Vector2(-26, 0), new Vector2(56, 64));
+                        badge.crown = GameUiTheme.Crown(tab, Vector2.one * 0.5f, Vector2.zero, 44);
+                        tab.gameObject.SetActive(false);
+                    }
             }
             safeArea = Panel("SafeArea", canvasRect, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
             var input = Panel("SwipeArea", safeArea, new Vector2(0, 0.15f), new Vector2(1, 0.83f),
@@ -295,21 +345,35 @@ namespace TowerTrials
             input.GetComponent<UnityEngine.UI.Image>().raycastTarget = true;
             attackInput = input.gameObject.AddComponent<SwipeAttackInput>();
             attackInput.controller = this;
-            aimHint = GameUi.Label("AimHint", safeArea, "", 38, Paper,
-                new Vector2(0.055f, 0.045f), new Vector2(0.945f, 0.15f), GameTextRole.Action);
-            aimHint.enableAutoSizing = true;
-            aimHint.fontSizeMin = 24;
-            aimHint.fontSizeMax = 38;
+            var commands = battleOrders = Panel("BattleOrders", safeArea, new Vector2(0.025f, 0.018f), new Vector2(0.975f, 0.156f),
+                Vector2.zero, Vector2.zero, Color.clear);
+            UiShape("Leather", commands, GameUiShape.Shape.Plate, Ink, 24);
+            Panel("BrassInlay", commands, new Vector2(0.035f, 0.96f), new Vector2(0.965f, 0.96f),
+                Vector2.zero, Vector2.up * 2, Gold);
+            GameUiTheme.Crown(commands, new Vector2(0.064f, 0.66f), Vector2.zero, 46);
+            contractText = GameUi.Label("CrownOrder", commands, "", 36, GameUiTheme.CrownGold,
+                new Vector2(0.103f, 0.495f), new Vector2(0.65f, 0.825f), GameTextRole.Action);
+            aimHint = GameUi.Label("AimHint", commands, "", 32, Paper,
+                new Vector2(0.042f, 0.12f), new Vector2(0.65f, 0.54f));
+            surgeButton = GameUi.Button("Surge", commands, "Surge", ToggleSurge, true, 38);
+            GameUi.Fit((RectTransform)surgeButton.transform, new Vector2(0.675f, 0.14f), new Vector2(0.976f, 0.84f));
+            surgeLabel = surgeButton.GetComponentInChildren<TMP_Text>();
+            foreach (TMP_Text label in new[] { aimHint, contractText, surgeLabel })
+            {
+                label.enableAutoSizing = true;
+                label.fontSizeMin = 23;
+                label.fontSizeMax = label.fontSize;
+                if (label != surgeLabel) label.alignment = TextAlignmentOptions.MidlineLeft;
+            }
             selectedRoom = -1;
 
             var header = Panel("Header", safeArea, new Vector2(0, 1), Vector2.one,
                 new Vector2(22, -186), new Vector2(-22, -26), Color.clear);
             var ribbon = UiShape("KeepBanner", header, GameUiShape.Shape.Pennon, new Color32(36, 59, 65, 255), 25).rectTransform;
             ribbon.anchorMax = new Vector2(0.59f, 1);
-            var stage = Text("StageNumber", ribbon, "STAGE " + (stageIndex + 1).ToString("00"), 30, Gold, GameTextRole.Action);
-            Place(stage.rectTransform, Vector2.up, Vector2.up, new Vector2(24, -10), new Vector2(270, 44));
-            var title = Text("StageTitle", ribbon, System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(
-                Run.Definition.title.ToLowerInvariant()), 54, Paper, GameTextRole.Display);
+            towerLabel = Text("StageNumber", ribbon, "", 29, GameUiTheme.ChapterColors[stageIndex / 6], GameTextRole.Action);
+            Place(towerLabel.rectTransform, Vector2.up, Vector2.up, new Vector2(24, -8), new Vector2(520, 44));
+            var title = Text("StageTitle", ribbon, CampaignConfig.KeepName(stageIndex), 54, Paper, GameTextRole.Display);
             GameUi.Fit(title.rectTransform, new Vector2(0, 0.19f), new Vector2(1, 0.69f));
             title.rectTransform.offsetMin = new Vector2(24, 0); title.rectTransform.offsetMax = new Vector2(-44, 0);
             title.enableAutoSizing = true; title.fontSizeMin = 30; title.fontSizeMax = 54;
@@ -330,15 +394,19 @@ namespace TowerTrials
                     new Vector2(0.04f + 0.84f * (t + 1) / towerCount, 0), new Vector2(0, 14),
                     new Vector2(-8, 21), new Color(0.17f, 0.29f, 0.32f));
                 progress.Add(bar.GetComponent<UnityEngine.UI.Image>());
+                progressCrowns.Add(GameUiTheme.Crown(bar, Vector2.one * 0.5f, Vector2.zero, 30));
             }
 
-            resultPanel = Panel("ResultOverlay", safeArea, Vector2.zero, Vector2.one,
+            resultPanel = Panel("ResultOverlay", canvasRect, Vector2.zero, Vector2.one,
                 Vector2.zero, Vector2.zero, new Color(0.01f, 0.035f, 0.05f, 0.87f));
             resultPanel.GetComponent<UnityEngine.UI.Image>().raycastTarget = true;
             var card = resultCard = Panel("ResultCard", resultPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(-450, -280), new Vector2(450, 280), Ink);
             AddBorder(card);
-            resultTitle = Text("ResultTitle", card, "", 64, Gold, GameTextRole.Display);
+            for (int i = 0; i < towerCount; i++)
+                resultCrowns.Add(GameUiTheme.Crown(card, new Vector2(0.5f, 1),
+                    new Vector2((i - (towerCount - 1) * 0.5f) * 99, -202), 76));
+            resultTitle = Text("ResultTitle", card, "", 70, GameUiTheme.CrownGold, GameTextRole.Display);
             Place(resultTitle.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -60), new Vector2(820, 90));
             resultTitle.alignment = TextAlignmentOptions.Center;
             resultDetail = Text("ResultDetail", card, "", 34, Paper);
@@ -355,13 +423,17 @@ namespace TowerTrials
             reviveStatus = Text("ReviveStatus", card, "", 29, GameUi.Muted);
             reviveStatus.alignment = TextAlignmentOptions.Center;
             Place(reviveStatus.rectTransform, Vector2.one * 0.5f, Vector2.one * 0.5f, new Vector2(0, -128), new Vector2(780, 62));
+            retryNow = GameUi.Button("RetryNow", card, "Retry keep", RestartStage, true, 38);
+            Place((RectTransform)retryNow.transform, Vector2.one * 0.5f, Vector2.one * 0.5f, new Vector2(0, -68), new Vector2(740, 144));
+            retryNow.gameObject.SetActive(false);
             reviveDetail.gameObject.SetActive(false);
             reviveButton.gameObject.SetActive(false);
             reviveStatus.gameObject.SetActive(false);
             resultPanel.gameObject.SetActive(false);
-            pausePanel = Panel("PauseOverlay", safeArea, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.015f, 0.03f, 0.045f, 0.94f));
+            pausePanel = Panel("PauseOverlay", canvasRect, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.015f, 0.03f, 0.045f, 0.94f));
             pausePanel.GetComponent<UnityEngine.UI.Image>().raycastTarget = true;
-            pauseCard = Panel("PauseCard", pausePanel, new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.85f), Vector2.zero, Vector2.zero, Ink);
+            var pauseSafe = GameUi.Rect("PauseSafe", pausePanel, Vector2.zero, Vector2.one);
+            pauseCard = Panel("PauseCard", pauseSafe, new Vector2(0.06f, 0.15f), new Vector2(0.94f, 0.85f), Vector2.zero, Vector2.zero, Ink);
             AddBorder(pauseCard);
             pausePanel.gameObject.SetActive(false);
 
@@ -415,7 +487,9 @@ namespace TowerTrials
             SelectRoom(-1);
             if (room < 0) return false;
             SetBusy(true);
-            StartCoroutine(Attack(room));
+            bool surge = surgeArmed;
+            surgeArmed = false;
+            StartCoroutine(Attack(room, surge));
             return true;
         }
 
@@ -432,12 +506,14 @@ namespace TowerTrials
             TowerView tower = towers[Run.TowerIndex];
             foreach (Badge badge in badges)
             {
-                if (badge.hidden || !badge.rect.gameObject.activeInHierarchy ||
-                    !RectTransformUtility.RectangleContainsScreenPoint(badge.rect, end)) continue;
-                int room = Array.IndexOf(tower.enemies, badge.target);
-                if (room >= 0 && (!tap || RectTransformUtility.RectangleContainsScreenPoint(badge.rect, start))) return room;
+                if (badge.tower != Run.TowerIndex || badge.hidden || !badge.rect.gameObject.activeInHierarchy) continue;
+                bool Hits(Vector2 point) => RectTransformUtility.RectangleContainsScreenPoint(badge.rect, point) ||
+                    (badge.crown.gameObject.activeInHierarchy &&
+                    RectTransformUtility.RectangleContainsScreenPoint((RectTransform)badge.crown.transform.parent, point));
+                if (Hits(end) && (!tap || Hits(start))) return badge.room;
             }
             float pixelsPerUnit = gameCamera.pixelHeight / (2 * gameCamera.orthographicSize);
+            if (end.x > gameCamera.WorldToScreenPoint(tower.root.position).x + pixelsPerUnit * 1.55f) return -1;
             float best = pixelsPerUnit * RoomHeight * 0.54f;
             int nearest = -1;
             for (int i = 0; i < tower.enemies.Length; i++)
@@ -458,28 +534,94 @@ namespace TowerTrials
             if (room == selectedRoom) return;
             selectedRoom = room;
             TowerView tower = towers[Run.TowerIndex];
-            for (int i = 0; i < tower.markers.Length; i++) tower.markers[i].SetActive(i == room);
+            for (int i = 0; i < tower.markers.Length; i++)
+            {
+                tower.markers[i].SetActive(i == room);
+                if (tower.motions[i] != null) tower.motions[i].SetTargeted(i == room);
+            }
+            RefreshAimHint();
+        }
+
+        private void ToggleSurge()
+        {
+            if (!CanAim) return;
+            attackInput.CancelGesture();
+            if (offerTraining)
+            {
+                SetBusy(true);
+                HeroCenterController.ReturnToTraining();
+                return;
+            }
+            if (!Run.SurgeReady) return;
+            surgeArmed = !surgeArmed;
+            feedback.Arm(surgeArmed ? heroMotion.SwordTip : null);
             RefreshAimHint();
         }
 
         private void RefreshAimHint()
         {
             if (aimHint == null) return;
-            aimHint.color = Paper;
-            if (!CanAim) aimHint.text = "";
-            else if (selectedRoom >= 0)
+            if (Run.Complete || Run.Failed || busy)
             {
-                long enemy = Run.Definition.towers[Run.TowerIndex].enemies[selectedRoom];
-                bool wins = Run.Power > enemy;
-                aimHint.color = wins ? new Color32(164, 227, 197, 255) : new Color32(255, 177, 154, 255);
-                aimHint.text = wins ? "Victory   /   " + GameUiTheme.Number(Run.Power) + " + " + GameUiTheme.Number(enemy) +
-                    " = " + GameUiTheme.Number(Run.Power + enemy) : "Defeat   /   You need more than " + GameUiTheme.Number(enemy) + " power";
+                surgeButton.interactable = false;
+                return;
             }
-            else if (Run.PowerBlocked) aimHint.text = "Outmatched. Train power in Hero Center.";
-            else aimHint.text = Run.DefeatedCount == 0 && stageIndex == 0 ? "Tap a weaker guard or swipe toward its room." : "";
+
+            int tower = Run.TowerIndex;
+            var goal = Run.Contract(stageIndex, tower);
+            long[] enemies = Run.Definition.towers[tower].enemies;
+            bool earned = Run.HasCrown(stageIndex, tower);
+            bool active = Run.SurgeReady && goal.turn > Run.TowerKills && !Run.IsDefeated(tower, goal.room);
+            bool due = active && goal.turn == Run.TowerKills + 1;
+            bool unsafeOrder = due && !Run.CanFinishAfterSurge(goal.room);
+            bool canBoost = false;
+            for (int r = 0; r < enemies.Length; r++) canBoost |= Run.CanStrike(r, true);
+            offerTraining = Run.PowerBlocked && !canBoost;
+            surgeButton.interactable = CanAim && (Run.SurgeReady || offerTraining);
+            string turn = goal.turn == 1 ? "first" : goal.turn == 2 ? "second" : "last";
+            contractText.text = offerTraining ? "Outmatched" : unsafeOrder ? "Crown needs training" :
+                earned ? "Crown won" : active ? "Surge " + GameUiTheme.Number(enemies[goal.room]) + " " + turn : "Crown missed";
+            contractText.color = earned || active ? GameUiTheme.CrownGold : GameUi.Muted;
+            bool primary = offerTraining || (!surgeArmed && Run.SurgeReady);
+            if (surgeButton.IsPrimary != primary) surgeButton.SetPrimary(primary);
+            surgeLabel.text = offerTraining ? "Train power" : !Run.SurgeReady ? "Surge used" :
+                surgeArmed ? "Cancel" : "Surge\n+50%";
+            foreach (Badge badge in badges)
+            {
+                if (badge.tower != tower) continue;
+                bool selected = selectedRoom == badge.room;
+                bool wins = Run.CanStrike(badge.room, surgeArmed);
+                badge.crown.transform.parent.gameObject.SetActive(active && goal.room == badge.room);
+                badge.crown.color = unsafeOrder ? GameUi.Muted : GameUiTheme.CrownGold;
+                badge.rim.color = selected ? Color.white : active && goal.room == badge.room ? GameUiTheme.CrownGold : Gold;
+                badge.face.color = wins && (surgeArmed || selected) ? new Color32(19, 104, 87, 255) : GuardRed;
+                badge.rect.localScale = Vector3.one * (selected && !GamePreferences.ReducedMotion ? 1.12f : 1);
+            }
+            aimHint.color = Paper;
+            if (selectedRoom >= 0)
+            {
+                long enemy = enemies[selectedRoom];
+                bool wins = Run.CanStrike(selectedRoom, surgeArmed);
+                aimHint.color = wins ? VictoryGreen : new Color32(255, 177, 154, 255);
+                if (!wins)
+                    aimHint.text = Run.CanStrike(selectedRoom, true) ? "Defeat. Slide left, then use Surge." :
+                        "Defeat. You need " + GameUiTheme.Number(enemy + 1) + " power.";
+                else if (surgeArmed && !Run.CanFinishAfterSurge(selectedRoom))
+                    aimHint.text = "Victory, but you will be stuck. Save Surge.";
+                else
+                    aimHint.text = (surgeArmed && due && goal.room == selectedRoom ? "Victory + crown" : "Victory") +
+                        "   /   " + GameUiTheme.Number(Run.Power) + " + " + GameUiTheme.Number(enemy) + " = " + GameUiTheme.Number(Run.Power + enemy);
+                return;
+            }
+            if (offerTraining) aimHint.text = "Train for a fresh attempt or pause to restart.";
+            else if (surgeArmed) aimHint.text = "Strike below " + GameUiTheme.Number(Run.AttackPower(true)) + ". Gain only the guard's power.";
+            else if (Run.PowerBlocked) aimHint.text = "Use Surge to break through.";
+            else if (unsafeOrder) aimHint.text = "Save Surge for the last guard.";
+            else if (due) aimHint.text = "Tap Surge, then the crowned guard.";
+            else aimHint.text = "Hold to preview. Slide left to cancel.";
         }
 
-        private IEnumerator Attack(int room)
+        private IEnumerator Attack(int room, bool surge)
         {
             int index = Run.TowerIndex;
             TowerView tower = towers[index];
@@ -488,50 +630,96 @@ namespace TowerTrials
             long gained = Run.Definition.towers[index].enemies[room];
             long previousPower = Run.Power;
             Vector3 home = hero.position;
-            Vector3 destination = enemy.position + new Vector3(-0.63f, 0.08f, -0.25f);
-            yield return PoseHero(CombatPose.Anticipate, 0.055f);
-            yield return MoveHero(home, destination, attackDuration, 0.85f);
+            Vector3 destination = enemy.position + new Vector3(-0.82f, 0.035f, -1.03f);
+            surgeLabel.text = surge ? "Surging" : "Striking";
+            fightingRoom = room;
+            enemyMotion.SetTargeted(true);
+            yield return PoseHero(CombatPose.Anticipate, surge ? 0.12f : 0.085f);
+            feedback.Landing(home, surge ? 0.72f : 0.45f);
+            yield return MoveHero(home, destination, attackDuration, 0.81f);
+            enemyMotion.Pose(CombatPose.Guard, 1);
             feedback.Landing(destination);
-            yield return PoseHero(CombatPose.Windup, 0.075f);
-            combatAudio.Play(CombatSound.Swing);
-            feedback.Slash(enemy.position);
-            yield return PoseHero(CombatPose.Strike, 0.11f);
-            AttackOutcome outcome = Run.Attack(index, room);
+            yield return PoseHero(CombatPose.Windup, surge ? 0.14f : 0.105f);
+            combatAudio.Play(surge ? CombatSound.Surge : CombatSound.Swing);
+            feedback.Slash(enemy.position, surge);
+            heroMotion.BeginSwing(surge);
+            yield return PoseHero(CombatPose.Strike, surge ? 0.128f : 0.112f);
+            AttackOutcome outcome = Run.Attack(index, room, surge);
             SaveProgress(); // Save the resolved transaction, before cosmetic animations can be interrupted.
-            feedback.Impact(enemy.position, outcome != AttackOutcome.Lost);
+            // Resolve once at the sampled contact frame. Keep the effect on the
+            // near face of the guard even for equipment of different proportions.
+            Vector3 contact = heroMotion.SwordTip.position;
+            contact.x = Mathf.Clamp(contact.x, enemy.position.x - 0.32f, enemy.position.x);
+            contact.y = Mathf.Clamp(contact.y, enemy.position.y + 0.48f, enemy.position.y + 0.88f);
+            contact.z = enemy.position.z;
+            feedback.Impact(contact, outcome != AttackOutcome.Lost, surge);
+            if (outcome != AttackOutcome.Lost)
+            {
+                aimHint.text = "+" + GameUiTheme.Number(gained) + " power";
+                aimHint.color = VictoryGreen;
+                if (surge && Run.HasCrown(stageIndex, index))
+                {
+                    contractText.text = "Crown won";
+                    progressCrowns[index].gameObject.SetActive(true);
+                }
+            }
             GamePreferences.Impact();
             if (outcome == AttackOutcome.Lost)
             {
                 combatAudio.Play(CombatSound.Failure);
-                enemyMotion.Pose(CombatPose.Guard, 1);
-                for (float time = 0; time < 0.18f; time += Time.deltaTime)
-                { heroMotion.Pose(CombatPose.Recoil, time / 0.18f); yield return null; }
+                if (!GamePreferences.ReducedMotion) heroMotion.HitFlash(0.42f);
+                yield return new WaitForSeconds(0.055f);
+                for (float time = 0; time < 0.19f; time += Time.deltaTime)
+                {
+                    float t = time / 0.19f;
+                    heroMotion.Pose(CombatPose.Recoil, t);
+                    heroMotion.HitFlash(GamePreferences.ReducedMotion ? 0 : 0.42f * (1 - t));
+                    enemyMotion.Pose(CombatPose.Guard, 1 - Mathf.SmoothStep(0, 1, t));
+                    yield return null;
+                }
+                fightingRoom = -1;
                 enemyMotion.Release();
-                yield return MoveHero(destination, home, attackDuration, 0.3f);
+                yield return MoveHero(destination, home, attackDuration, 0.43f);
                 heroMotion.Release();
+                heroMotion.ReactToLanding(1);
+                feedback.Landing(home, 0.84f);
                 SetBusy(false);
                 ShowResult();
                 yield break;
             }
             combatAudio.Play(CombatSound.Hit);
             foreach (Badge badge in badges) if (badge.target == enemy) badge.hidden = true;
-            enemyMotion.HitFlash(0.85f);
-            heroMotion.Pose(CombatPose.Recover, 0);
-            // A brief local impact hold leaves the game clock and UI responsive.
-            yield return new WaitForSecondsRealtime(0.035f);
+            enemyMotion.HitFlash(GamePreferences.ReducedMotion ? 0.1f : 0.39f);
+            // Only the actors hold at contact. Scaled time lets Pause freeze this beat.
+            yield return new WaitForSeconds(surge ? 0.075f : 0.043f);
             StartCoroutine(CountPower(previousPower, Run.Power));
-            StartCoroutine(FloatingPower(gained, enemy.position + Vector3.up));
+            StartCoroutine(FloatingPower(gained, new Vector3(-1.05f, enemy.position.y + 0.38f, 0)));
             feedback.PowerTransfer(enemy.position, hero);
-            Vector3 roomScale = tower.rooms[room].localScale;
-            for (float time = 0; time < 0.14f; time += Time.deltaTime)
+            Transform floor = tower.rooms[room];
+            // Detach only the defeated guard. Survivors still ride their physics bodies.
+            enemy.SetParent(tower.root, true);
+            float recovery = surge ? 0.235f : 0.205f;
+            bool cracked = false;
+            for (float time = 0; time < recovery; time += Time.deltaTime)
             {
-                float t = time / 0.14f;
+                float t = time / recovery;
                 enemyMotion.Pose(CombatPose.Defeat, t);
-                enemyMotion.HitFlash((1 - t) * 0.85f);
+                enemyMotion.HitFlash((GamePreferences.ReducedMotion ? 0.1f : 0.39f) * Mathf.Clamp01(1 - 4 * t));
                 heroMotion.Pose(CombatPose.Recover, t);
-                tower.rooms[room].localScale = Vector3.Scale(roomScale, new Vector3(1 - t * 0.12f, 1 - t * 0.9f, 1 - t * 0.12f));
+                if (!cracked && t >= 0.44f)
+                {
+                    cracked = true;
+                    feedback.Fracture(floor.position);
+                }
+                if (!GamePreferences.ReducedMotion)
+                {
+                    float crumble = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.44f, 1, t));
+                    floor.localScale = new Vector3(1 - crumble * 0.08f, 1 - crumble * 0.92f, 1);
+                }
                 yield return null;
             }
+            heroMotion.Pose(CombatPose.Recover, 1);
+            fightingRoom = -1;
             enemy.gameObject.SetActive(false);
             tower.rooms[room].gameObject.SetActive(false);
             Coroutine settling = StartCoroutine(SettleTower(index));
@@ -574,21 +762,42 @@ namespace TowerTrials
 
         private IEnumerator MoveHero(Vector3 a, Vector3 b, float duration, float arc)
         {
+            bool returning = b.x < a.x;
+            if (GamePreferences.ReducedMotion) arc = 0;
+            // Keep the takeoff quick while giving high floors a little more air time.
+            duration += Mathf.Min(0.085f, Mathf.Abs(b.y - a.y) * 0.022f);
             for (float time = 0; time < duration; time += Time.deltaTime)
             {
                 float t = Mathf.Clamp01(time / duration);
-                hero.position = Vector3.Lerp(a, b, Mathf.SmoothStep(0, 1, t)) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * arc);
+                float travel = Mathf.Lerp(t, Mathf.SmoothStep(0, 1, t), 0.55f);
+                hero.position = Vector3.Lerp(a, b, travel) + Vector3.up * (4 * t * (1 - t) * arc);
+                float tilt = (returning ? -1 : 1) * Mathf.Sin(t * Mathf.PI);
+                if (!GamePreferences.ReducedMotion)
+                    hero.localRotation = Quaternion.Euler(0, 180 - characterFacingAngle - 17 * tilt, 0);
                 heroMotion.Pose(CombatPose.Flight, t);
                 yield return null;
             }
             hero.position = b;
+            hero.localRotation = Quaternion.Euler(0, 180 - characterFacingAngle, 0);
+            heroMotion.Pose(CombatPose.Flight, 1);
         }
 
         private IEnumerator PoseHero(CombatPose pose, float duration)
         {
             for (float time = 0; time < duration; time += Time.deltaTime)
-            { heroMotion.Pose(pose, time / duration); yield return null; }
+            {
+                float t = time / duration;
+                if (pose == CombatPose.Strike)
+                {
+                    t = t * (0.52f + 0.48f * t);
+                    feedback.Sweep(t);
+                }
+                heroMotion.Pose(pose, t);
+                yield return null;
+            }
             heroMotion.Pose(pose, 1);
+            if (pose == CombatPose.Strike) feedback.Sweep(1);
+            if (pose == CombatPose.Celebrate) heroMotion.Release();
         }
 
         private IEnumerator CountPower(long from, long to)
@@ -599,7 +808,7 @@ namespace TowerTrials
             {
                 float t = Mathf.Clamp01(time / 0.38f);
                 powerLabel.text = GameUiTheme.Number(from + (long)((to - from) * (double)Mathf.SmoothStep(0, 1, t)));
-                badge.localScale = Vector3.one * (1 + Mathf.Sin(t * Mathf.PI) * 0.18f);
+                badge.localScale = Vector3.one * (GamePreferences.ReducedMotion ? 1 : 1 + Mathf.Sin(t * Mathf.PI) * 0.18f);
                 yield return null;
             }
             powerLabel.text = GameUiTheme.Number(to);
@@ -608,23 +817,21 @@ namespace TowerTrials
 
         private IEnumerator FloatingPower(long amount, Vector3 position)
         {
-            TMP_Text label = Text("PowerGain", canvasRect, "+" + GameUiTheme.Number(amount), 54, Gold, GameTextRole.Number);
-            label.alignment = TextAlignmentOptions.Center;
-            var shadow = label.gameObject.AddComponent<UnityEngine.UI.Shadow>();
-            shadow.effectColor = Ink;
-            shadow.effectDistance = new Vector2(2, -3);
-            Place(label.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(330, 100));
+            gainRect.gameObject.SetActive(true);
+            gainLabel.text = "+" + GameUiTheme.Number(amount);
+            float width = Mathf.Clamp(gainLabel.GetPreferredValues().x + 36, 104, 265);
+            Place(gainRect, Vector2.one * 0.5f, Vector2.one * 0.5f, Vector2.zero, new Vector2(width, 58));
             Vector3 screen = gameCamera.WorldToScreenPoint(position);
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 start);
-            for (float time = 0; time < 0.65f; time += Time.deltaTime)
+            for (float time = 0; time < 0.48f; time += Time.deltaTime)
             {
-                float t = time / 0.65f;
-                label.rectTransform.anchoredPosition = start + Vector2.up * (40 + t * 130);
-                label.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.2f, 1, Mathf.Clamp01(t * 4));
-                label.color = new Color(Gold.r, Gold.g, Gold.b, Mathf.Clamp01((1 - t) * 3));
+                float t = time / 0.48f;
+                gainRect.anchoredPosition = start + Vector2.up * (GamePreferences.ReducedMotion ? 0 : Mathf.SmoothStep(0, 64, t));
+                gainRect.localScale = Vector3.one * (GamePreferences.ReducedMotion ? 1 : 1 + 0.12f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t * 3)));
+                gainGroup.alpha = Mathf.Clamp01((1 - t) * 4);
                 yield return null;
             }
-            Destroy(label.gameObject);
+            gainRect.gameObject.SetActive(false);
         }
 
         private IEnumerator CollapseAndAdvance(int index)
@@ -635,9 +842,10 @@ namespace TowerTrials
             feedback.Collapse(collapsing.position);
             combatAudio.Play(CombatSound.Collapse);
             Vector3 start = collapsing.position;
-            for (float time = 0; time < 0.65f; time += Time.deltaTime)
+            float fall = GamePreferences.ReducedMotion ? 0 : 0.36f;
+            for (float time = 0; time < fall; time += Time.deltaTime)
             {
-                float t = time / 0.65f;
+                float t = time / fall;
                 collapsing.position = start + new Vector3(0, -7 * t * t, 0);
                 collapsing.rotation = Quaternion.Euler(0, 0, t * -17);
                 collapsing.localScale = Vector3.one * (1 - t * 0.55f);
@@ -650,9 +858,10 @@ namespace TowerTrials
             var scales = new List<Vector3>();
             for (int i = Run.TowerIndex; i < towers.Count; i++)
             { starts.Add(towers[i].root.position); scales.Add(towers[i].root.localScale); }
-            for (float time = 0; time < 0.55f; time += Time.deltaTime)
+            float advance = GamePreferences.ReducedMotion ? 0 : 0.38f;
+            for (float time = 0; time < advance; time += Time.deltaTime)
             {
-                float t = Mathf.SmoothStep(0, 1, time / 0.55f);
+                float t = Mathf.SmoothStep(0, 1, time / advance);
                 for (int i = Run.TowerIndex; i < towers.Count; i++)
                 {
                     int offset = i - Run.TowerIndex;
@@ -678,6 +887,7 @@ namespace TowerTrials
             CancelRewardedContinue();
             SetPaused(false);
             StopAllCoroutines();
+            crownReward = 0;
             rewardGranted = false;
             HeroCenterCatalog catalog = HeroCenterCatalog.Load();
             Run = new StageRun(campaign.stages[stageIndex], HeroProfile.Load(catalog).CombatStartingPower(catalog));
@@ -708,28 +918,45 @@ namespace TowerTrials
         {
             powerLabel.text = GameUiTheme.Number(Run.Power);
             SizeHeroBadge(Run.Power);
+            towerLabel.text = "KEEP " + (stageIndex + 1).ToString("00") + "     /     TOWER " +
+                Mathf.Min(progress.Count, Run.TowerIndex + 1) + " OF " + progress.Count;
             for (int i = 0; i < progress.Count; i++)
+            {
+                progressCrowns[i].gameObject.SetActive(Run.HasCrown(stageIndex, i));
                 progress[i].color = i < Run.TowerIndex ? Gold : i == Run.TowerIndex ? new Color(0.24f, 0.69f, 0.64f) : new Color(0.17f, 0.29f, 0.32f);
+            }
         }
 
         private void ShowResult()
         {
             bool complete = Run.Complete;
-            resultCard.sizeDelta = new Vector2(900, complete ? 560 : 820);
+            battleOrders.gameObject.SetActive(false);
+            resultCard.sizeDelta = new Vector2(900, complete ? 658 : 820);
+            for (int i = 0; i < resultCrowns.Count; i++)
+            {
+                resultCrowns[i].gameObject.SetActive(complete);
+                resultCrowns[i].color = Run.HasCrown(stageIndex, i) ? GameUiTheme.CrownGold : new Color32(60, 84, 88, 255);
+            }
             Place(resultDetail.rectTransform, Vector2.one * 0.5f, Vector2.one * 0.5f,
-                new Vector2(0, complete ? 10 : 200), new Vector2(780, complete ? 135 : 100));
+                new Vector2(0, complete ? -8 : 200), new Vector2(780, complete ? 135 : 100));
             Place((RectTransform)continueButton.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 56), new Vector2(640, complete ? 112 : 144));
+                new Vector2(0, 56), new Vector2(640, complete ? 132 : 122));
             reviveDetail.gameObject.SetActive(!complete);
             reviveButton.gameObject.SetActive(!complete);
             reviveStatus.gameObject.SetActive(!complete);
             resultPanel.gameObject.SetActive(true);
-            resultTitle.text = complete ? "Stage cleared" : "Hero defeated";
+            resultTitle.text = !complete ? "Hero defeated" : stageIndex == campaign.stages.Length - 1 ? "Journey complete" :
+                stageIndex % 6 == 5 ? "Chapter complete" : "Keep captured";
+            resultDetail.enableAutoSizing = true;
+            resultDetail.fontSizeMin = 25; resultDetail.fontSizeMax = 34;
+            var profile = HeroProfile.Load(HeroCenterCatalog.Load());
             resultDetail.text = complete
-                ? (rewardGranted ? "+" + HeroProfile.Load(HeroCenterCatalog.Load()).GoldWithBonus(CampaignConfig.GoldReward(stageIndex)) + " gold   /   +" + CampaignConfig.GemReward(stageIndex) + " gems\n" : "First-clear reward already saved.\n") +
-                    (stageIndex == campaign.stages.Length - 1 ? "Journey complete. Every keep is yours!" : "Next keep unlocked. Final power: " + GameUiTheme.Number(Run.Power))
-                : "Your gold is safe. Train power in Hero Center\nto start the next attempt stronger.";
-            continueLabel.text = complete ? (stageIndex == campaign.stages.Length - 1 ? "Play again" : "Next stage") : "Main menu";
+                ? Run.CrownCount(stageIndex) + " / " + towers.Count + " crowns     " + GameUiTheme.Number(Run.Power) + " final power\n" +
+                    (rewardGranted ? "+" + profile.GoldWithBonus(CampaignConfig.GoldReward(stageIndex)) + " gold    +" +
+                        (CampaignConfig.GemReward(stageIndex) + crownReward) + " gems" :
+                        crownReward > 0 ? "New best    +" + crownReward + " gems" : "Best score    " + profile.bestCrowns[stageIndex] + " / 5 crowns")
+                : GameUiTheme.Number(Run.Power) + " power    /    " + Run.DefeatedCount + " of " + Run.RoomCount + " guards defeated";
+            continueLabel.text = complete ? (stageIndex == campaign.stages.Length - 1 ? "Play again" : "Next keep") : "Main menu";
             ((GameButton)continueButton).SetPrimary(complete);
             ((GameButton)continueButton).SetRestartIcon(complete && stageIndex == campaign.stages.Length - 1);
             reviveMessage = null;
@@ -790,8 +1017,14 @@ namespace TowerTrials
             bool waiting = reviveTicket != null;
             bool available = !preview && !waiting && RewardedContinueAds.IsReady;
             reviveButton.interactable = available;
-            var retry = (GameButton)continueButton;
-            if (retry.IsPrimary == available) retry.SetPrimary(!available);
+            bool showAd = available || waiting;
+            reviveButton.gameObject.SetActive(showAd);
+            retryNow.gameObject.SetActive(!showAd);
+            reviveDetail.text = showAd ? "Keep your rooms and gain 20% power." :
+                Run.PowerBlocked && !Run.SurgeReady ? "Gold saved. Try saving Surge for the last guard." :
+                "Gold saved. Hold a guard to preview the fight.";
+            reviveStatus.gameObject.SetActive(showAd);
+
             reviveStatus.text = waiting ? "Waiting for the ad to finish..." : reviveMessage ??
                 (available ? "Finish the ad to gain 20% power and continue." : "No ad available right now. You can return to the main menu.");
         }
@@ -830,6 +1063,8 @@ namespace TowerTrials
             if (Run.Complete)
             {
                 if (profile.ClaimStageReward(stageIndex)) { profileChanged = true; rewardGranted = true; }
+                int bonus = profile.ClaimCrowns(stageIndex, Run.CrownCount(stageIndex));
+                if (bonus > 0) { profileChanged = true; crownReward = bonus; }
             }
             if (profileChanged) profile.Save();
             GameSave.Write(SaveKey, Run.Save(stageIndex));
@@ -886,7 +1121,8 @@ namespace TowerTrials
         {
             ClearPauseCard();
             GameUi.Label("InformationTitle", pauseCard, title, 60, Paper, new Vector2(0.06f, 0.85f), new Vector2(0.94f, 0.97f), GameTextRole.Display);
-            GameUi.Label("InformationText", pauseCard, copy, 34, GameUi.Muted, new Vector2(0.09f, 0.23f), new Vector2(0.91f, 0.84f));
+            var info = GameUi.Label("InformationText", pauseCard, copy, 34, GameUi.Muted, new Vector2(0.09f, 0.23f), new Vector2(0.91f, 0.84f));
+            info.enableAutoSizing = true; info.fontSizeMin = 22; info.fontSizeMax = 34;
             PauseAction("InformationBack", "Back", BuildGameplaySettings, 0.06f, true);
         }
 
@@ -895,7 +1131,7 @@ namespace TowerTrials
             float width = GameUiTheme.PowerBadgeWidth(power);
             var badge = Panel("Power_" + power, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(-width * 0.5f, -32), new Vector2(width * 0.5f, 32), Color.clear);
-            UiShape("Rim", badge, GameUiShape.Shape.Plate, new Color(0.77f, 0.7f, 0.5f), 5);
+            var rim = UiShape("Rim", badge, GameUiShape.Shape.Plate, new Color(0.77f, 0.7f, 0.5f), 5);
             GameUiShape face = UiShape("Face", badge, GameUiShape.Shape.Plate, color, 4);
             face.rectTransform.offsetMin = Vector2.one * 2;
             face.rectTransform.offsetMax = -Vector2.one * 2;
@@ -906,7 +1142,7 @@ namespace TowerTrials
             label.fontSizeMin = 20;
             label.fontSizeMax = 44;
             label.textWrappingMode = TextWrappingModes.NoWrap;
-            badges.Add(new Badge { target = target, rect = badge, offset = offset });
+            badges.Add(new Badge { target = target, opacity = badge.gameObject.AddComponent<CanvasGroup>(), rect = badge, offset = offset, face = face, rim = rim });
             return label;
         }
 
@@ -916,12 +1152,13 @@ namespace TowerTrials
                 ((RectTransform)powerLabel.transform.parent).SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, GameUiTheme.PowerBadgeWidth(power));
         }
 
-        private static void TintTower(TowerView tower, float brightness)
+        private void TintTower(TowerView tower, float brightness)
         {
             foreach (Renderer renderer in tower.root.GetComponentsInChildren<Renderer>())
             {
                 var block = new MaterialPropertyBlock();
-                Color color = renderer.sharedMaterial.GetColor(BaseColor);
+                Material material = renderer.sharedMaterial;
+                Color color = material.GetColor(BaseColor);
                 block.SetColor(BaseColor, new Color(color.r * brightness, color.g * brightness, color.b * brightness, color.a));
                 renderer.SetPropertyBlock(block);
             }
@@ -929,26 +1166,25 @@ namespace TowerTrials
 
         private static Material Mat(string name) => Resources.Load<Material>("Materials/" + name);
 
-        private static Transform Model(string name, Transform parent, Vector3 position, float scale)
+        private Transform Model(string name, Transform parent, Vector3 position, float scale, int rank = 0)
         {
-            var source = Resources.Load<GameObject>("Models/" + name);
-            if (source == null) throw new InvalidOperationException("Missing Blender export: Models/" + name);
-            Transform obj = Instantiate(source, parent).transform;
+            Transform obj;
+            if (name == "Knight")
+            {
+                obj = new GameObject(name).transform;
+                obj.SetParent(parent, false);
+            }
+            else
+            {
+                string path = "Regalia/" + name + (name == "Goblin" ? rank : stageIndex / 6);
+                var source = Resources.Load<GameObject>(path);
+                if (source == null) throw new InvalidOperationException("Missing model " + path);
+                obj = Instantiate(source, parent).transform;
+            }
             obj.name = name;
             obj.localPosition = position;
             obj.localScale = Vector3.one * scale;
-            // Blender's exported forward direction faces away from our side-on camera.
             obj.localRotation = Quaternion.Euler(0, 180, 0);
-            foreach (Renderer renderer in obj.GetComponentsInChildren<Renderer>())
-            {
-                var replacements = renderer.sharedMaterials;
-                for (int i = 0; i < replacements.Length; i++)
-                {
-                    Material replacement = Mat(replacements[i].name.Replace(" (Instance)", ""));
-                    if (replacement != null) replacements[i] = replacement;
-                }
-                renderer.sharedMaterials = replacements;
-            }
             if (name == "Knight" || name == "Goblin") obj.gameObject.AddComponent<CharacterMotion>().Configure(name == "Knight");
             return obj;
         }

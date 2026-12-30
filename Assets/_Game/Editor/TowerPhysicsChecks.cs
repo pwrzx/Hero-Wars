@@ -22,10 +22,9 @@ public static class TowerPhysicsChecks
     private static readonly MethodInfo Reload = typeof(TowerGameController).GetMethod("Start", BindingFlags.Instance | BindingFlags.NonPublic);
     private static TowerGameController game;
     private static CampaignConfig originalCampaign, fixture;
-    private static string originalSave;
-    private static string originalBackup;
-    private static bool hadBackup;
-    private static bool hadSave, waiting, sawFall, sawLanding;
+    private static readonly string[] SaveKeys = { SaveKey, SaveKey + ".backup", HeroProfile.SaveKey, HeroProfile.SaveKey + ".backup" };
+    private const string Snapshot = "TowerPhysicsChecks.";
+    private static bool waiting, sawFall, sawLanding;
     private static int scenario, move, assertions, attacks;
     private static int observedSlashes, observedImpacts;
     private static Transform attackingHero;
@@ -41,10 +40,18 @@ public static class TowerPhysicsChecks
         game = UnityEngine.Object.FindAnyObjectByType<TowerGameController>();
         if (game == null || game.Run == null || game.Busy) throw new InvalidOperationException("Wait for the game to be ready.");
         originalCampaign = (CampaignConfig)new SerializedObject(game).FindProperty("campaign").objectReferenceValue;
-        hadSave = PlayerPrefs.HasKey(SaveKey);
-        originalSave = PlayerPrefs.GetString(SaveKey, "");
-        hadBackup = PlayerPrefs.HasKey(SaveKey + ".backup");
-        originalBackup = PlayerPrefs.GetString(SaveKey + ".backup", "");
+        if (SessionState.GetBool(Snapshot + "Active", false)) throw new InvalidOperationException("Physics check already running.");
+        foreach (string key in SaveKeys)
+        {
+            SessionState.SetBool(Snapshot + key + ".exists", PlayerPrefs.HasKey(key));
+            SessionState.SetString(Snapshot + key, PlayerPrefs.GetString(key, ""));
+        }
+        SessionState.SetBool(Snapshot + "Active", true);
+        // RestartStage uses the player's trained power, even with a synthetic stage.
+        // The fixture needs enough power to attack any floor first.
+        var profile = HeroProfile.Load(HeroCenterCatalog.Load());
+        profile.powerRank = 25;
+        profile.Save();
         fixture = ScriptableObject.CreateInstance<CampaignConfig>();
         scenario = move = assertions = attacks = 0;
         waiting = false;
@@ -52,7 +59,8 @@ public static class TowerPhysicsChecks
         deadline = EditorApplication.timeSinceStartup + 180;
         Directory.CreateDirectory("Artifacts");
         File.WriteAllText(Report, "RUNNING: gravity, contacts, compaction, facing, targeting and save restoration.");
-        BeginScenario();
+        try { BeginScenario(); }
+        catch (Exception error) { Finish(error); throw; }
         EditorApplication.update -= Tick;
         EditorApplication.update += Tick;
         Application.logMessageReceived += CaptureRuntimeError;
@@ -219,6 +227,35 @@ public static class TowerPhysicsChecks
         Reload.Invoke(game, null);
     }
 
+    [InitializeOnLoadMethod]
+    private static void RecoverOnReload()
+    {
+        EditorApplication.playModeStateChanged += state =>
+        {
+            if (state == PlayModeStateChange.EnteredEditMode)
+            {
+                EditorApplication.update -= Tick;
+                Application.logMessageReceived -= CaptureRuntimeError;
+                RestoreSaves();
+                SessionState.SetBool(Snapshot + "Active", false);
+            }
+        };
+        RestoreSaves();
+        SessionState.SetBool(Snapshot + "Active", false);
+    }
+
+    private static void RestoreSaves()
+    {
+        if (!SessionState.GetBool(Snapshot + "Active", false)) return;
+        foreach (string key in SaveKeys)
+        {
+            if (SessionState.GetBool(Snapshot + key + ".exists", false))
+                PlayerPrefs.SetString(key, SessionState.GetString(Snapshot + key, ""));
+            else PlayerPrefs.DeleteKey(key);
+        }
+        PlayerPrefs.Save();
+    }
+
     private static void Finish(Exception error)
     {
         EditorApplication.update -= Tick;
@@ -229,17 +266,16 @@ public static class TowerPhysicsChecks
             if (game != null && EditorApplication.isPlaying)
             {
                 game.Configure(originalCampaign, game.GameCamera);
-                if (hadSave) PlayerPrefs.SetString(SaveKey, originalSave);
-                else PlayerPrefs.DeleteKey(SaveKey);
-                if (hadBackup) PlayerPrefs.SetString(SaveKey + ".backup", originalBackup);
-                else PlayerPrefs.DeleteKey(SaveKey + ".backup");
-                PlayerPrefs.Save();
+                RestoreSaves();
                 ReloadSavedRun();
             }
         }
         catch (Exception restorationError) { error = error ?? restorationError; }
         finally
         {
+            // Reloading the live presentation can save again, so restore exact originals last.
+            RestoreSaves();
+            SessionState.SetBool(Snapshot + "Active", false);
             if (fixture != null) UnityEngine.Object.DestroyImmediate(fixture);
             string report = error == null
                 ? "PASS: " + assertions + " assertions; " + attacks + " real attacks; all six three-room kill orders; eight-floor bottom-up collapse; real gravity and supporting collisions; no recovery snaps; crown/room compaction; surviving enemies at hero height; facing; input lock; target rims and swipe positions; partial-save reloads; next-tower advance. Original campaign and player save restored."

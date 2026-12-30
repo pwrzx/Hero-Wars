@@ -17,6 +17,14 @@ namespace TowerTrials
         }
         public static void Fit(RectTransform rect, Vector2 min, Vector2 max)
         { rect.anchorMin = min; rect.anchorMax = max; rect.offsetMin = rect.offsetMax = Vector2.zero; }
+        public static void FitPainting(RawImage image, Vector2 screen)
+        {
+            if (image == null || image.texture == null) return;
+            float ratio = (float)image.texture.width / image.texture.height;
+            float aspect = Mathf.Max(1, screen.x) / Mathf.Max(1, screen.y);
+            float width = Mathf.Min(1, aspect / ratio), height = Mathf.Min(1, ratio / aspect);
+            image.uvRect = new Rect((1 - width) * 0.5f, (1 - height) * 0.5f, width, height);
+        }
         public static TMP_Text Label(string name, Transform parent, string text, float size, Color color,
             Vector2 min, Vector2 max, GameTextRole role = GameTextRole.Body)
         {
@@ -97,7 +105,7 @@ namespace TowerTrials
             Fit((RectTransform)Button("CloseSettings", parent, "Done", close, true, 36).transform,
                 new Vector2(0.16f, 0.055f), new Vector2(0.84f, 0.16f));
         }
-        public const string HelpText = "Pick your battles.\n\nTap a guard or swipe right toward its room. Hold to preview. Pick a LOWER red number. Kills add enemy power and earn gold. Equal or higher power defeats you.\n\nAfter losing, finish a rewarded ad for +20% current power and keep cleared rooms, or return to the main menu.\n\nPower training adds 20% base power per rank. Gold training adds 10% income per rank for kills and first clears.\n\nEquipped chest weapons and shields add power: Common +5%, Rare +10%, Epic +20%, Legendary +35%.\n\nKeeps have five towers. Restart to use power or gear changes. Gold and upgrades persist; kills reset. Enemy powers stay fixed.";
+        public const string HelpText = "Tap a guard or swipe right to strike. Hold to preview. Slide left to cancel. Beat a lower number to take its power and earn gold. A tie defeats you.\n\nSurge boosts one strike per tower by 50%, rounded up. The bonus ends after the hit. Follow the crown order to win a crown. Finish the keep to earn one gem per crown above your best.\n\nTrain for +20% base power or +10% gold per rank. Equipped weapons and shields can add 5% to 35% power. Changing starting power restarts the keep.\n\nEach keep has five towers. Gold and upgrades survive defeat.";
         public static string AboutText => "HERO WARS  /  " + Application.version +
             "\n\nAn offline tower puzzle adventure.\nYour progress and settings stay on this device.\nNo accounts, ads, purchases, or analytics.\n\nHero art: OlyPoly\nWeapons: Game Lair Studio\nUI assets: 300Mind\nFonts: Germania One and Oswald (SIL Open Font License)\nMusic & combat sounds: original synthesis";
     }

@@ -44,7 +44,7 @@ public static class MobilePlayChecks
         }
         SessionState.SetBool(Prefix + "Active", true);
         PlayerPrefs.DeleteKey(CampaignConfig.SelectedStageKey);
-        var fixture = new HeroProfile { progressionVersion = 1, powerRank = 4, skin = "skin.fire" };
+        var fixture = new HeroProfile { progressionVersion = 1, powerRank = 0, skin = "skin.fire" };
         fixture.owned.Add(fixture.skin);
         fixture.Repair(HeroCenterCatalog.Load()); fixture.Save();
         typeof(TowerGameController).GetField("stageIndex", Private).SetValue(game, 0);
@@ -99,7 +99,8 @@ public static class MobilePlayChecks
                     if (!game.Run.Complete) { SendAttack(WinningRoom(), attacks % 2 == 0); attacks++; return; }
                     HeroProfile earned = HeroProfile.Load(HeroCenterCatalog.Load());
                     Check(earned.gold == 2500 + CampaignConfig.GoldReward(0) + 15 * CampaignConfig.DefeatGoldReward(0) &&
-                        earned.gems == 150 + CampaignConfig.GemReward(0), "First clear pays exact kill gold and stage rewards");
+                        earned.gems == 150 + CampaignConfig.GemReward(0) + 5 && earned.TotalCrowns == 5,
+                        "First clear pays exact kill gold, stage rewards and all five crowns at starter power");
                     Check(earned.completedStages.SequenceEqual(new[] { 0 }) && earned.HighestUnlockedStage == 1, "Keep two unlocks after completing keep one");
                     Check(!earned.ClaimStageReward(0), "Reopening a completed keep cannot duplicate rewards");
                     ScreenCapture.CaptureScreenshot("Artifacts/Release-StageCleared.png");
@@ -138,9 +139,15 @@ public static class MobilePlayChecks
     }
     private static int WinningRoom()
     {
-        long[] enemies = game.Run.Definition.towers[game.Run.TowerIndex].enemies;
-        for (int i = 0; i < enemies.Length; i++) if (!game.Run.IsDefeated(game.Run.TowerIndex, i) && enemies[i] < game.Run.Power) return i;
-        throw new Exception("Expected a winning route");
+        int tower = game.Run.TowerIndex;
+        var goal = game.Run.Contract(game.StageIndex, tower);
+        if (game.Run.TowerKills + 1 == goal.turn)
+        {
+            Check(game.Run.SurgeReady, "Each tower refreshes Surge");
+            Click("Surge");
+            return goal.room;
+        }
+        return Enumerable.Range(0, 3).First(room => room != goal.room && !game.Run.IsDefeated(tower, room));
     }
     private static void SendAttack(int room, bool tap)
     {
@@ -182,7 +189,7 @@ public static class MobilePlayChecks
         EditorApplication.update -= Tick;
         if (game != null) game.SetPaused(false);
         Restore(); GamePreferences.Apply();
-        string report = error == null ? "PASS: " + assertions + " checks and " + attacks + " real pointer attacks alternating taps and swipes with outcome previews. Pause/resume, background interruption, persistent settings, first-clear rewards, duplicate protection, next-stage unlock, 24-keep journey and stage selection. Original saves and settings restored.\n" : "FAIL: " + error;
+        string report = error == null ? "PASS: " + assertions + " checks and " + attacks + " real pointer attacks alternating taps and swipes with outcome previews and all five crowns at starter power. Pause/resume, background interruption, persistent settings, first-clear rewards, duplicate protection, next-stage unlock, 24-keep journey and stage selection. Original saves and settings restored.\n" : "FAIL: " + error;
         File.WriteAllText("Artifacts/MobilePlayValidation.txt", report);
         if (error != null) Debug.LogException(error); else Debug.Log(report);
         if (Application.isPlaying) SceneManager.LoadSceneAsync("HeroCenter");

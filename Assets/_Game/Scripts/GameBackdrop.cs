@@ -10,7 +10,7 @@ namespace TowerTrials
         private Transform painting;
         private float imageAspect;
 
-        public void Configure(Camera camera)
+        public void Configure(Camera camera, int chapter = 0)
         {
             view = camera;
             Material material = Resources.Load<Material>("Materials/FX_Backdrop");
@@ -24,6 +24,9 @@ namespace TowerTrials
             if (Application.isPlaying) Destroy(collider); else DestroyImmediate(collider);
             var renderer = quad.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
+            var grade = new MaterialPropertyBlock();
+            grade.SetFloat("_Chapter", chapter);
+            renderer.SetPropertyBlock(grade);
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             painting = quad.transform;
@@ -39,7 +42,7 @@ namespace TowerTrials
             float width = height * view.aspect;
             if (imageAspect > view.aspect) width = height * imageAspect;
             else height = width / imageAspect;
-            float drift = Application.isPlaying ? Mathf.Sin(Time.time * 0.1f) * 0.055f : 0;
+            float drift = Application.isPlaying && !GamePreferences.ReducedMotion ? Mathf.Sin(Time.time * 0.1f) * 0.055f : 0;
             painting.position = view.transform.TransformPoint(new Vector3(drift, 0, 45));
             painting.rotation = view.transform.rotation;
             painting.localScale = new Vector3(width * 1.025f, height * 1.025f, 1);

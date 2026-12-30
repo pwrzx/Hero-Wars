@@ -6,7 +6,7 @@ namespace TowerTrials
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class GameUiShape : UnityEngine.UI.Image
     {
-        public enum Shape { Plate, Restart, Forward, Pause, Artwork, Pennon }
+        public enum Shape { Plate, Restart, Forward, Pause, Artwork, Pennon, Crown, Shade, Blades, Lock }
         [SerializeField] private Shape shape;
         [SerializeField] private float corner = 8;
 
@@ -36,6 +36,26 @@ namespace TowerTrials
             }
             mesh.Clear();
             Rect rect = GetPixelAdjustedRect();
+            if (shape == Shape.Shade)
+            {
+                // Frame the portrait without darkening the painted light behind the hero.
+                void Row(float t, float opacity)
+                {
+                    var v = UnityEngine.UIVertex.simpleVert;
+                    v.color = new Color(color.r, color.g, color.b, opacity);
+                    v.position = new Vector2(rect.xMin, Mathf.Lerp(rect.yMin, rect.yMax, t));
+                    mesh.AddVert(v);
+                    v.position.x = rect.xMax;
+                    mesh.AddVert(v);
+                    int i = mesh.currentVertCount - 4;
+                    if (i < 0) return;
+                    mesh.AddTriangle(i, i + 2, i + 1);
+                    mesh.AddTriangle(i + 1, i + 2, i + 3);
+                }
+                Row(0, 0.95f); Row(0.31f, 0.68f); Row(0.49f, 0.04f);
+                Row(0.66f, 0.09f); Row(0.83f, 0.68f); Row(1, 0.98f);
+                return;
+            }
             if (shape == Shape.Pennon)
             {
                 AddVertex(mesh, new Vector2(rect.xMin, rect.yMin));
@@ -65,6 +85,45 @@ namespace TowerTrials
             float size = Mathf.Min(rect.width, rect.height);
             float stroke = size * 0.075f;
             Vector2 center = rect.center;
+            if (shape == Shape.Blades)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector2 Point(float x, float y) => center + new Vector2(x * side, y) * size;
+                    Segment(mesh, Point(-0.37f, -0.37f), Point(0.29f, 0.29f), size * 0.105f);
+                    Segment(mesh, Point(-0.36f, -0.08f), Point(-0.08f, -0.36f), size * 0.09f);
+                    int i = mesh.currentVertCount;
+                    AddVertex(mesh, Point(0.22f, 0.31f));
+                    AddVertex(mesh, Point(0.42f, 0.42f));
+                    AddVertex(mesh, Point(0.31f, 0.22f));
+                    mesh.AddTriangle(i, i + 1, i + 2);
+                }
+                return;
+            }
+            if (shape == Shape.Lock)
+            {
+                Segment(mesh, center + new Vector2(-0.33f, -0.12f) * size,
+                    center + new Vector2(0.33f, -0.12f) * size, size * 0.46f);
+                for (int step = 0; step < 10; step++)
+                    Segment(mesh, center + (Vector2.up * 0.1f + Circle(step * 18) * 0.22f) * size,
+                        center + (Vector2.up * 0.1f + Circle((step + 1) * 18) * 0.22f) * size, stroke * 1.6f);
+                return;
+            }
+            if (shape == Shape.Crown)
+            {
+                Vector2 Point(float x, float y) => center + new Vector2(x, y) * size;
+                AddVertex(mesh, Point(-0.34f, -0.19f));
+                AddVertex(mesh, Point(-0.48f, 0.29f));
+                AddVertex(mesh, Point(-0.19f, 0.08f));
+                AddVertex(mesh, Point(0, 0.43f));
+                AddVertex(mesh, Point(0.19f, 0.08f));
+                AddVertex(mesh, Point(0.48f, 0.29f));
+                AddVertex(mesh, Point(0.34f, -0.19f));
+                mesh.AddTriangle(0, 1, 2); mesh.AddTriangle(2, 3, 4); mesh.AddTriangle(4, 5, 6);
+                mesh.AddTriangle(0, 2, 4); mesh.AddTriangle(0, 4, 6);
+                Segment(mesh, Point(-0.33f, -0.32f), Point(0.33f, -0.32f), size * 0.11f);
+                return;
+            }
             if (shape == Shape.Pause)
             {
                 Segment(mesh, center + new Vector2(-size * 0.18f, -size * 0.3f), center + new Vector2(-size * 0.18f, size * 0.3f), stroke * 1.6f);

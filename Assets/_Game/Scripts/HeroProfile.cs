@@ -64,6 +64,22 @@ namespace TowerTrials
         public string dailyClaimUtc = "";
         public List<string> owned = new List<string>();
         public List<int> completedStages = new List<int>();
+        public int[] bestCrowns = new int[CampaignConfig.StageCount];
+        public int TotalCrowns
+        {
+            get { int total = 0; foreach (int count in bestCrowns) total += count; return total; }
+        }
+
+        public int ClaimCrowns(int stage, int score)
+        {
+            if (!completedStages.Contains(stage) || stage < 0 || stage >= bestCrowns.Length ||
+                score <= bestCrowns[stage] || score > CampaignConfig.TowersPerStage) return 0;
+            int gained = score - bestCrowns[stage];
+            bestCrowns[stage] = score;
+            gems = Math.Min(1000000000, gems + gained);
+            return gained;
+        }
+
         public int progressionVersion;
         public int HighestUnlockedStage => Mathf.Min(CampaignConfig.StageCount - 1,
             completedStages.Count == 0 ? 0 : completedStages[completedStages.Count - 1] + 1);
@@ -105,6 +121,9 @@ namespace TowerTrials
             var stages = new HashSet<int>();
             completedStages.RemoveAll(index => index < 0 || index >= CampaignConfig.StageCount || !stages.Add(index));
             completedStages.Sort();
+            Array.Resize(ref bestCrowns, CampaignConfig.StageCount);
+            for (int i = 0; i < bestCrowns.Length; i++)
+                bestCrowns[i] = stages.Contains(i) ? Mathf.Clamp(bestCrowns[i], 0, CampaignConfig.TowersPerStage) : 0;
             level = Mathf.Clamp(1 + completedStages.Count / 3, 1, 999);
         }
 
@@ -158,6 +177,8 @@ namespace TowerTrials
             foreach (HeroEquipment item in catalog.equipment)
                 if (!item.starter && (int)item.rarity == selectedRarity) pool.Add(item);
             if (pool.Count == 0) return false;
+            // Keep the advertised rarity roll, then fill missing gear before paying duplicates.
+            if (pool.Exists(item => !Owns(item.id))) pool.RemoveAll(item => Owns(item.id));
             reward = pool[random.Next(pool.Count)];
             if (chest.costsGems) gems -= chest.price; else gold -= chest.price;
             duplicate = Owns(reward.id);

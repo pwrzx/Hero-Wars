@@ -137,7 +137,11 @@ namespace TowerTrials
             impactReported = true;
             LandingCount++;
             float strength = Mathf.Clamp01(peakSpeed / 10);
-            if (feedback != null) feedback.Landing(point);
+            if (feedback != null)
+            {
+                // A corner contact can be on the rear wall. Place chips on the visible seam.
+                feedback.Landing(new Vector3(body.position.x, point.y, body.position.z), Mathf.Lerp(0.4f, 1, strength));
+            }
             if (audioFeedback != null) audioFeedback.Play(CombatSound.Collapse);
             if (passenger != null) passenger.ReactToLanding(strength);
         }

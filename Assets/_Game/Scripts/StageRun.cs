@@ -110,11 +110,13 @@ namespace TowerTrials
     [Serializable]
     public sealed class RunSave
     {
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
         public int version = CurrentVersion;
         public int stageIndex;
         public int[] clearedMasks;
         public int[] roomOrder;
+        // Successful hits in time order. Negative entries spent Surge, magnitude is room + 1.
+        public int[] hits;
         public bool failed;
         public long startingPower;
         public string definitionSignature, runId;
@@ -136,15 +138,66 @@ namespace TowerTrials
         private readonly int[] roomOrder, towerOffsets;
         private readonly List<RewardedReviveSave> rewardedRevives = new List<RewardedReviveSave>();
 
-        public int DefeatedCount
+        private readonly List<int> hits = new List<int>();
+        public int RoomCount => roomOrder.Length;
+        public int DefeatedCount => hits.Count;
+        public int TowerKills => Complete ? 0 : hits.Count - towerOffsets[TowerIndex];
+        public bool SurgeReady { get; private set; } = true;
+        public long AttackPower(bool surge)
         {
-            get
+            if (!surge) return Power;
+            long bonus = Power / 2 + Power % 2;
+            return Power > long.MaxValue - bonus ? long.MaxValue : Power + bonus;
+        }
+
+        // The campaign has three guards in ascending power order, shuffled only on screen.
+        // Crown contracts specify an exact turn and target, independent of floor layout.
+        public (int turn, int room) Contract(int stage, int tower)
+        {
+            if (Definition.towers[tower].enemies.Length != 3) return (-1, -1);
+            if (tower == 0) return stage % 3 == 2 ? (2, 2) : (1, 1);
+            if (tower == 1) return stage % 2 == 0 ? (2, 2) : (1, 1);
+            if (stage > 0 && (stage + tower) % 3 == 0)
+                return tower == 2 ? (1, 1) : (2, 1);
+            return (3, 2);
+        }
+
+        public bool HasCrown(int stage, int tower)
+        {
+            var goal = Contract(stage, tower);
+            int hit = towerOffsets[tower] + goal.turn - 1;
+            return goal.turn > 0 && hit < hits.Count && hits[hit] == -(goal.room + 1);
+        }
+
+        public int CrownCount(int stage)
+        {
+            int total = 0;
+            for (int t = 0; t < towerOffsets.Length; t++)
+                if (HasCrown(stage, t)) total++;
+            return total;
+        }
+
+        public bool CanStrike(int room, bool surge) => !Complete && !Failed && (!surge || SurgeReady) &&
+            room >= 0 && room < Definition.towers[TowerIndex].enemies.Length && !IsDefeated(TowerIndex, room) &&
+            AttackPower(surge) > Definition.towers[TowerIndex].enemies[room];
+
+        // After spending Surge the weakest remaining guard is always the easiest next win.
+        public bool CanFinishAfterSurge(int room)
+        {
+            if (!CanStrike(room, true)) return false;
+            long[] guards = Definition.towers[TowerIndex].enemies;
+            long power = Power + guards[room];
+            int remaining = ((1 << guards.Length) - 1) & ~(clearedMasks[TowerIndex] | (1 << room));
+            while (remaining != 0)
             {
-                int count = 0;
-                foreach (int savedMask in clearedMasks)
-                    for (int mask = savedMask; mask != 0; mask &= mask - 1) count++;
-                return count;
+                int weakest = -1;
+                for (int i = 0; i < guards.Length; i++)
+                    if ((remaining & (1 << i)) != 0 && (weakest < 0 || guards[i] < guards[weakest])) weakest = i;
+                if (power <= guards[weakest]) return false;
+                power += guards[weakest];
+                remaining &= ~(1 << weakest);
             }
+            return true;
         }
 
         public bool PowerBlocked
@@ -226,27 +279,30 @@ namespace TowerTrials
             return true;
         }
 
-        public AttackOutcome Attack(int tower, int room)
+        public AttackOutcome Attack(int tower, int room, bool surge = false)
         {
-            if (Failed || Complete || tower != TowerIndex || room < 0 ||
+            if (Failed || Complete || (surge && !SurgeReady) || tower != TowerIndex || room < 0 ||
                 room >= Definition.towers[tower].enemies.Length || IsDefeated(tower, room))
                 return AttackOutcome.Invalid;
             long enemy = Definition.towers[tower].enemies[room];
-            if (Power <= enemy)
+            if (!CanStrike(room, surge))
             {
                 Failed = true;
                 return AttackOutcome.Lost;
             }
+            hits.Add(surge ? -(room + 1) : room + 1);
+            if (surge) SurgeReady = false;
             Power = checked(Power + enemy);
             clearedMasks[tower] |= 1 << room;
             if (clearedMasks[tower] != (1 << Definition.towers[tower].enemies.Length) - 1)
                 return AttackOutcome.Defeated;
             TowerIndex++;
+            SurgeReady = true;
             return Complete ? AttackOutcome.StageCleared : AttackOutcome.TowerCleared;
         }
 
         public RunSave Save(int stageIndex) => new RunSave
-        { stageIndex = stageIndex, clearedMasks = (int[])clearedMasks.Clone(), roomOrder = (int[])roomOrder.Clone(), failed = Failed,
+        { stageIndex = stageIndex, hits = hits.ToArray(), clearedMasks = (int[])clearedMasks.Clone(), roomOrder = (int[])roomOrder.Clone(), failed = Failed,
             startingPower = StartingPower, definitionSignature = Definition.Signature, runId = RunId,
             rewardedRevives = rewardedRevives.ConvertAll(value => new RewardedReviveSave { clearedMasks = (int[])value.clearedMasks.Clone() }).ToArray() };
 
@@ -265,15 +321,18 @@ namespace TowerTrials
             catch (OverflowException) { return false; }
             if (save.version >= 2) run.RunId = save.runId;
             if (save.version >= 4 && !run.RestoreRoomOrder(save.roomOrder)) return false;
+            int[] history = save.version >= 5 ? save.hits : null;
+            if (save.version >= 5 && (history == null || history.Length > run.roomOrder.Length)) return false;
             if (save.version >= 3)
             {
                 if (save.rewardedRevives == null) return false;
                 foreach (RewardedReviveSave reward in save.rewardedRevives)
-                    if (reward == null || !ReplayToMasks(run, reward.clearedMasks) ||
+                    if (reward == null || !ReplayToMasks(run, reward.clearedMasks, history) ||
                         !ReplayDefeat(run) || !run.TryReviveWithPowerBoost()) return false;
             }
             // Replay the exact cleared-room checkpoint before each reward, then remaining kills.
-            if (!ReplayToMasks(run, save.clearedMasks)) return false;
+            if (!ReplayToMasks(run, save.clearedMasks, history)) return false;
+            if (history != null && run.DefeatedCount != history.Length) return false;
             if (save.failed && !ReplayDefeat(run)) return false;
             return true;
         }
@@ -295,7 +354,7 @@ namespace TowerTrials
             return true;
         }
 
-        private static bool ReplayToMasks(StageRun run, int[] masks)
+        private static bool ReplayToMasks(StageRun run, int[] masks, int[] history)
         {
             if (masks == null || masks.Length != run.Definition.towers.Length) return false;
             for (int t = 0; t < run.Definition.towers.Length; t++)
@@ -307,6 +366,18 @@ namespace TowerTrials
                 int remaining = mask & ~run.clearedMasks[t];
                 while (remaining != 0)
                 {
+                    if (history != null)
+                    {
+                        if (run.DefeatedCount >= history.Length || t != run.TowerIndex) return false;
+                        int hit = history[run.DefeatedCount];
+                        if (hit == 0 || hit < -8 || hit > 8) return false;
+                        int room = Math.Abs(hit) - 1;
+                        if ((remaining & (1 << room)) == 0 || !run.CanStrike(room, hit < 0)) return false;
+                        run.Attack(t, room, hit < 0);
+                        remaining &= ~(1 << room);
+                        continue;
+                    }
+                    // Versions 1-4 only stored masks. Reconstruct a legal normal attack order.
                     bool advanced = false;
                     for (int r = 0; r < run.Definition.towers[t].enemies.Length; r++)
                     {

@@ -33,8 +33,8 @@ namespace TowerTrials
         private static readonly string[] Tips =
         {
             "Attack a weaker enemy to add its power to yours.",
-            "Clear every room to bring the next tower forward.",
-            "Gold and gems unlock new looks for your hero."
+            "Surge adds 50% power for one strike per tower.",
+            "Beat your crown record to earn extra gems."
         };
 
         public void Configure(Texture2D artwork, Sprite emblem)
@@ -44,6 +44,8 @@ namespace TowerTrials
         {
             if (curtain == null) BuildPreview();
             // Runtime UnityEvent listeners from the editor preview aren't serialized.
+            retryButton.SetPrimary(true);
+            safeArea.Find("HeroCrest").GetComponent<UnityEngine.UI.Image>().sprite = HeroCenterCatalog.Load().heroIcon;
             retryButton.onClick.RemoveAllListeners();
             retryButton.onClick.AddListener(GameAudio.Click);
             retryButton.onClick.AddListener(Retry);
@@ -137,11 +139,7 @@ namespace TowerTrials
             GameUi.ConfigureScaler(scaler);
             Canvas.ForceUpdateCanvases();
             GameUi.FitSafeArea(safeArea);
-            if (painting.texture == null) return;
-            float imageAspect = (float)painting.texture.width / painting.texture.height;
-            float aspect = Mathf.Max(1, screen.x) / Mathf.Max(1, screen.y);
-            float width = Mathf.Min(1, aspect / imageAspect), height = Mathf.Min(1, imageAspect / aspect);
-            painting.uvRect = new Rect((1 - width) * 0.5f, (1 - height) * 0.5f, width, height);
+            GameUi.FitPainting(painting, screen);
         }
 
         private void SetProgress(float value)

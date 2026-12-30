@@ -3,14 +3,14 @@ Shader "TowerTrials/SoftGlow"
     Properties
     {
         _Tint ("Tint", Color) = (1,1,1,1)
-        _Shape ("Shape: glow, ring, ribbon", Float) = 0
+        _Shape ("Shape: glow, ring, ribbon, pigment", Float) = 0
     }
     SubShader
     {
         Tags { "RenderType"="Transparent" "Queue"="Transparent+20" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
-            Blend SrcAlpha One
+            Blend One OneMinusSrcAlpha
             ZWrite Off
             Cull Off
             HLSLPROGRAM
@@ -33,13 +33,15 @@ Shader "TowerTrials/SoftGlow"
             }
             half4 Frag(Varyings input):SV_Target
             {
+                // Premultiplied paint can darken a bright sky. Light sprites still add.
+                if (_Shape > 2.5) return half4(input.color.rgb * input.color.a, input.color.a);
                 float radius = length(input.uv * 2 - 1);
                 half mask = pow(saturate(1 - radius), 2);
                 if (_Shape > 0.5 && _Shape < 1.5) mask = saturate(1 - abs(radius - 0.72) * 18);
                 if (_Shape > 1.5) mask = saturate(1 - abs(input.uv.y * 2 - 1)) * sin(saturate(input.uv.x) * PI);
                 half4 color = _Tint * input.color;
                 color.a *= mask;
-                return color;
+                return half4(color.rgb * color.a, 0);
             }
             ENDHLSL
         }

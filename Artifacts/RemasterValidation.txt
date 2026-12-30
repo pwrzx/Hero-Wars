@@ -1,0 +1,21 @@
+﻿Unity 6000.6.0f1 | Remaster verification | 2026-12-30
+Editor Play Mode at 428 x 926 and 768 x 1024, Android build target. No physical devices or store packages tested.
+A clean project import logged a Unity Editor SearchDatabase indexing exception. The first battle briefly showed cyan materials before shader compilation finished. Subsequent captures rendered normally. No text overflow was reported on the captured screens.
+
+PASS: 1525 Surge, save, crown and loot checks across 24 keeps.
+PASS: 3380 assertions; all reachable winning states across 24 stages; save restore; ties; invalid stages; overflow.
+PASS: 1241 power progression checks. Fixed enemies, five towers, real walls, 20% permanent training, exact rewards, retries and save compatibility.
+PASS: 605 defeat/economy assertions. Attack-required defeat, 20% rewarded revival, repeated rewards and exact checkpoint timing, old saves, rounding, overflow, gold training, all-level kill/clear income and reward protection.
+PASS: 477 equipment/reset assertions. Rarity bonuses, every shield/weapon combination, training stacking, actual chest loot, duplicate protection, checkpoint persistence and zero-progress reset. Original player data restored.
+PASS: 16 rewarded-continue hook assertions. No-provider/unavailable states, single-show lock, skipped ads, worker-thread callbacks, duplicate results, cancellation and replaced-provider isolation. No ad SDK or network requests.
+PASS: 137 release assertions. All 24 keeps validate; sequential unlocks, exact first-clear rewards, repeated-completion protection, progression serialization, primary-save recovery, shield-only equipment, scene list and mobile identifiers.
+PASS: 14946 Hero Center assertions.
+PASS: 524 checks, 5 real pointer attacks. Death-screen ad slot, Main menu fallback, skipped/failed ads, cancelled/stale and duplicate rewards, worker-thread confirmation, 20% boosted power with cleared rooms retained, saved revival and post-revive combat. Editor-only provider; no real ads. Original saves restored.
+PASS: 1915 checks and 15 real pointer attacks alternating taps and swipes with outcome previews and all five crowns at starter power. Pause/resume, background interruption, persistent settings, first-clear rewards, duplicate protection, next-stage unlock, 24-keep journey and stage selection. Original saves and settings restored.
+PASS: remaster Play Mode controls, 15 fights, 5 crowns, rewards, Journey and retry
+
+Regalia assets and backgrounds | 2026-12-30
+Unity Editor with Android target. All six hero skins, startup, inventory, training, shop and all four chapter palettes were captured at 428 x 926. The resized layout and battlefield were also checked at 768 x 1024.
+PASS: Regalia meshes, materials, thumbnails, guard pivots and button borders.
+PASS: remaster Play Mode controls, 15 fights, 5 crowns, rewards, Journey and retry
+The rebuild also passed 14,946 Hero Center assertions, 1,525 progression checks and 3,380 game-rule assertions. No physical device build was run.

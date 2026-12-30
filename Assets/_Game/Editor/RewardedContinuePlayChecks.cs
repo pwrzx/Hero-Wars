@@ -64,8 +64,8 @@ public static class RewardedContinuePlayChecks
                 case 2:
                     Check(game.Run.Failed, "Stronger enemy produces the death screen");
                     CaptureCheckpoint();
-                    Check(!Control("WatchAdContinue").interactable && Control("Continue").interactable &&
-                        Control("Continue").GetComponentInChildren<TMPro.TMP_Text>().text == "Main menu", "Unavailable ads leave Main menu usable");
+                    Check(GameObject.Find("WatchAdContinue") == null && Control("RetryNow").interactable && Control("Continue").interactable &&
+                        Control("Continue").GetComponentInChildren<TMPro.TMP_Text>().text == "Main menu", "Unavailable ads yield to Retry and Main menu");
                     game.RequestRewardedContinue(); Check(game.Run.Failed, "No provider cannot grant a free continue");
                     CheckUiBounds();
                     ScreenCapture.CaptureScreenshot("Artifacts/Death-ContinueUnavailable.png");
@@ -75,7 +75,8 @@ public static class RewardedContinuePlayChecks
                     Check(Control("WatchAdContinue").interactable, "Loading an ad enables the reserved action");
                     ScreenCapture.CaptureScreenshot("Artifacts/Death-ContinueAvailable.png");
                     Click("WatchAdContinue"); game.RequestRewardedContinue();
-                    Check(provider.callbacks.Count == 1 && !Control("WatchAdContinue").interactable, "Double requests show one ad");
+                    Check(provider.callbacks.Count == 1 && !Control("WatchAdContinue").interactable &&
+                        GameObject.Find("RetryNow") == null, "Double requests show one ad");
                     provider.callbacks[0](RewardedContinueResult.Skipped); step++; break;
                 case 4:
                     CheckUnchanged("Skipping"); Click("WatchAdContinue");
@@ -151,7 +152,7 @@ public static class RewardedContinuePlayChecks
     }
     private static void CheckUiBounds()
     {
-        foreach (string name in new[] { "WatchAdContinue", "Continue", "ResultTitle", "ResultDetail", "ReviveBenefit", "ReviveStatus" })
+        foreach (string name in new[] { "RetryNow", "Continue", "ResultTitle", "ResultDetail", "ReviveBenefit" })
         {
             var rect = (RectTransform)GameObject.Find(name).transform; var corners = new Vector3[4]; rect.GetWorldCorners(corners);
             Check(corners.All(point => point.x >= 0 && point.x <= Screen.width && point.y >= 0 && point.y <= Screen.height), "Death option stays inside viewport: " + name);

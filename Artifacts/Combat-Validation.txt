@@ -1,0 +1,15 @@
+﻿Hero Wars combat animation and effects | Unity 6000.6.0f1 | 2026-12-30
+Isolated Editor Play Mode, Android target. No device or release build tested.
+Capture at 720 x 1440, 48 fps. The preview uses three attacks and their in-game synthesized effects mixed to the captured frames. No music.
+On entering play, Unity Search logged an indexing exception in SearchDatabase.GetDefaultSearchDatabase. No game scripts appeared in that stack.
+The original tower test relied on the stage default power instead of the live player profile. The updated check temporarily sets a trained rank and restores both the profile and the run.
+
+PASS: 14958 Hero Center assertions.
+PASS: 1525 Surge, save, crown and loot checks across 24 keeps.
+PASS: attack sequence, frame count 309
+PASS: pause at contact and blocked strike
+PASS: reduced motion
+PASS: 24918 assertions; 26 real attacks; all six three-room kill orders; eight-floor bottom-up collapse; real gravity and supporting collisions; no recovery snaps; crown/room compaction; surviving enemies at hero height; facing; input lock; target rims and swipe positions; partial-save reloads; next-tower advance. Original campaign and player save restored.
+PASS: portrait momentum and reduced motion
+PASS: 44 live checks.
+PASS: 2047 checks and 15 real pointer attacks alternating taps and swipes with outcome previews and all five crowns at starter power. Pause/resume, background interruption, persistent settings, first-clear rewards, duplicate protection, next-stage unlock, 24-keep journey and stage selection. Original saves and settings restored.

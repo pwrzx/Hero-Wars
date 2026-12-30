@@ -17,16 +17,18 @@ namespace TowerTrials
             public MeshFilter filter;
             public MeshRenderer renderer;
             public MaterialPropertyBlock properties = new MaterialPropertyBlock();
-            public float age, life, size, endSize;
+            public float age, life, size, endSize, lift;
             public Vector3 origin;
             public Color color;
             public Transform target;
             public bool active, orb;
         }
         private readonly Pulse[] pulses = new Pulse[PoolSize];
-        private Mesh quad, arc;
-        private Material glow, ring, slash;
-        private ParticleSystem sparks;
+        private Mesh quad;
+        private CombatStrokes strokes;
+        private Material glow, ring;
+        private ParticleSystem sparks, motes;
+        private bool reduced;
         private Camera view;
         private Vector3 cameraRest;
         private float shake, shakeTime, strength;
@@ -35,18 +37,18 @@ namespace TowerTrials
         public int ActivePulseCount { get; private set; }
         public int ParticleCount => sparks == null ? 0 : sparks.particleCount;
 
-        public void Configure(Camera camera, float intensity)
+        public void Configure(Camera camera, float intensity, int chapter = 0)
         {
             view = camera;
             cameraRest = view.transform.position;
             strength = intensity;
             glow = Resources.Load<Material>("Materials/FX_Glow");
             ring = Resources.Load<Material>("Materials/FX_Ring");
-            slash = Resources.Load<Material>("Materials/FX_Slash");
+            var slash = Resources.Load<Material>("Materials/FX_Slash");
             if (glow == null || ring == null || slash == null)
                 throw new System.InvalidOperationException("Prepare the combat effect materials before playing.");
             quad = BuildQuad();
-            arc = BuildArc();
+            strokes = new CombatStrokes(transform, slash);
             for (int i = 0; i < pulses.Length; i++)
             {
                 var obj = new GameObject("PooledEffect_" + i, typeof(MeshFilter), typeof(MeshRenderer));
@@ -58,7 +60,15 @@ namespace TowerTrials
                 obj.SetActive(false);
             }
             sparks = MakeParticles("CombatSparks", 160, false);
-            MakeParticles("AmbientMotes", 32, true);
+            motes = MakeParticles("AmbientMotes", 32, true);
+            var main = motes.main;
+            Color tint = GameUiTheme.ChapterColors[chapter];
+            tint.a = 0.62f;
+            main.startColor = tint;
+            main.startSize = chapter == 2 ? 0.095f : 0.065f;
+            main.gravityModifier = chapter == 2 ? 0.018f : -0.009f;
+            reduced = GamePreferences.ReducedMotion;
+            if (reduced) motes.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         }
 
         private ParticleSystem MakeParticles(string name, int count, bool ambient)
@@ -108,6 +118,19 @@ namespace TowerTrials
 
         private void Update()
         {
+            if (reduced != GamePreferences.ReducedMotion)
+            {
+                reduced = GamePreferences.ReducedMotion;
+                if (reduced)
+                {
+                    motes.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                    sparks.Clear();
+                    foreach (Pulse p in pulses) { p.active = false; p.transform.gameObject.SetActive(false); }
+                    shakeTime = 0;
+                }
+                else motes.Play();
+            }
+            if (Time.deltaTime == 0) return;
             ActivePulseCount = 0;
             foreach (Pulse pulse in pulses)
             {
@@ -123,9 +146,10 @@ namespace TowerTrials
                 ActivePulseCount++;
                 if (pulse.orb && pulse.target != null)
                 {
-                    float ease = t * t;
-                    Vector3 destination = pulse.target.position + Vector3.up * 0.8f;
-                    pulse.transform.position = Vector3.Lerp(pulse.origin, destination, ease) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * 0.55f);
+                    float ease = t * t * (3 - 2 * t);
+                    Vector3 destination = pulse.target.position + Vector3.up * 0.76f;
+                    destination.z = -2.05f;
+                    pulse.transform.position = Vector3.Lerp(pulse.origin, destination, ease) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * pulse.lift);
                 }
                 float scale = Mathf.Lerp(pulse.size, pulse.endSize, t);
                 pulse.transform.localScale = Vector3.one * scale;
@@ -139,49 +163,78 @@ namespace TowerTrials
         private void LateUpdate()
         {
             if (view == null) return;
-            shakeTime -= Time.unscaledDeltaTime;
-            float amount = !GamePreferences.ReducedMotion && shakeTime > 0 ? shake * Mathf.Clamp01(shakeTime / 0.18f) : 0;
-            float clock = Time.unscaledTime;
-            view.transform.position = cameraRest + new Vector3(Mathf.Sin(clock * 113) * amount, Mathf.Cos(clock * 89) * amount * 0.65f, 0);
+            strokes.Draw(Time.deltaTime, reduced);
+            if (reduced) { view.transform.position = cameraRest; return; }
+            if (Time.deltaTime <= 0) return;
+            shakeTime = Mathf.Max(0, shakeTime - Time.deltaTime);
+            float t = 1 - shakeTime / 0.17f;
+            // A directional kick and damped return, independent of the global clock phase.
+            float amplitude = shake * (1 - t) * (1 - t);
+            view.transform.position = cameraRest + new Vector3(Mathf.Sin(t * 12), -0.48f * Mathf.Sin(t * 16), 0) * amplitude;
         }
 
         public void Shake(float amount)
-        { shake = amount * strength; shakeTime = 0.18f; }
+        { shake = amount * strength; shakeTime = 0.17f; }
 
-        public void Slash(Vector3 position)
+        public void Arm(Transform tip) => strokes.Charge(tip);
+
+        public void Slash(Vector3 position, bool surge = false)
         {
             SlashCount++;
-            Spawn(position + new Vector3(0, 0.55f, -0.85f), slash, arc, 0.25f, 0.9f, 1.5f, new Color(0.65f, 1.15f, 1.35f, 1));
+            strokes.Swing(position + new Vector3(-0.79f, 0.24f, -2.18f), surge);
         }
 
-        public void Impact(Vector3 position, bool victory)
+        public void Sweep(float progress) => strokes.Sweep(progress);
+
+        public void Impact(Vector3 position, bool victory, bool surge = false)
         {
             ImpactCount++;
-            Color color = victory ? Gold : new Color(1, 0.22f, 0.18f);
-            Vector3 front = position + new Vector3(0, 0.65f, -0.9f);
-            Burst(front, color, 18, 2.8f);
-            Spawn(front, glow, quad, 0.13f, 1.4f, 0.2f, new Color(1, 0.95f, 0.72f, 0.8f));
-            Spawn(front, ring, quad, 0.32f, 0.25f, 2, color);
-            Shake(victory ? 0.07f : 0.11f);
+            Color color = !victory ? new Color(1, 0.18f, 0.09f) : surge ? Gold : Ice;
+            Vector3 front = position + new Vector3(0, 0, -2.18f);
+            strokes.Impact(front, !victory);
+            if (reduced)
+            {
+                Spawn(front, glow, quad, 0.16f, 0.63f, 0.52f, color);
+                return;
+            }
+            Burst(front, color, surge ? 18 : 11, surge ? 3.9f : 3);
+            Spawn(front, glow, quad, 0.13f, surge ? 1.15f : 0.93f, 0.25f, Ivory);
+            Spawn(front, ring, quad, 0.24f, 0.26f, surge ? 2.38f : 1.74f, color);
+            Shake(victory ? (surge ? 0.127f : 0.075f) : 0.096f);
         }
 
-        public void Landing(Vector3 position)
+        private static readonly Color Ivory = new Color(1, 0.91f, 0.62f, 0.73f);
+
+        public void Landing(Vector3 position, float force = 0.48f)
         {
-            Burst(position + new Vector3(0, 0.12f, -0.9f), new Color(0.48f, 0.82f, 0.75f, 0.65f), 8, 0.75f);
+            if (reduced) return;
+            Vector3 front = position + new Vector3(0, 0.025f, -1.55f);
+            strokes.Debris(front, force, force > 0.65f ? 10 : 6);
+            Burst(front, Ivory, 6, force * 1.75f);
+        }
+
+        public void Fracture(Vector3 position)
+        {
+            if (reduced) return;
+            for (int side = -1; side <= 1; side += 2)
+                strokes.Debris(position + new Vector3(side * 0.96f, 0.49f, -1.45f), 0.94f, 8);
         }
 
         public void PowerTransfer(Vector3 origin, Transform hero)
         {
+            if (reduced) return;
             for (int i = 0; i < 6; i++)
             {
-                Vector3 offset = new Vector3(Mathf.Sin(i * 2.4f) * 0.25f, 0.45f + i * 0.06f, -1);
-                Pulse pulse = Spawn(origin + offset, glow, quad, 0.35f + i * 0.04f, 0.22f, 0.12f, Gold);
-                if (pulse != null) { pulse.orb = true; pulse.target = hero; }
+                Vector3 offset = new Vector3(Mathf.Sin(i * 2.4f) * 0.25f, 0.45f + i * 0.06f, -2.05f);
+                Pulse pulse = Spawn(origin + offset, glow, quad, 0.31f + i * 0.033f, 0.35f, 0.21f, i % 2 == 0 ? Gold : Ivory);
+                if (pulse != null) { pulse.orb = true; pulse.target = hero; pulse.lift = 0.28f + i * 0.15f; }
             }
         }
 
         public void Collapse(Vector3 position)
         {
+            if (reduced) return;
+            strokes.Debris(position + new Vector3(0, 0.34f, -1.85f), 1.32f, 18);
             Burst(position + new Vector3(0, 1.5f, -1), new Color(0.75f, 0.65f, 0.4f, 0.75f), 28, 3.3f);
             Spawn(position + new Vector3(0, 0.5f, -1), ring, quad, 0.45f, 0.5f, 3, Gold);
             Shake(0.10f);
@@ -189,6 +242,7 @@ namespace TowerTrials
 
         public void Victory(Vector3 position)
         {
+            if (reduced) return;
             Burst(position + new Vector3(0, 2, -1), Gold, 42, 4);
             Spawn(position + new Vector3(0, 0.9f, -1), ring, quad, 0.65f, 0.5f, 3, Ice);
         }
@@ -243,39 +297,11 @@ namespace TowerTrials
             return mesh;
         }
 
-        private static Mesh BuildArc()
-        {
-            const int segments = 28;
-            var vertices = new Vector3[(segments + 1) * 2];
-            var uv = new Vector2[vertices.Length];
-            var colors = new Color[vertices.Length];
-            var triangles = new int[segments * 6];
-            for (int i = 0; i <= segments; i++)
-            {
-                float t = (float)i / segments;
-                float angle = Mathf.Lerp(-140, 100, t) * Mathf.Deg2Rad;
-                Vector3 direction = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0);
-                float width = Mathf.Sin(t * Mathf.PI) * 0.26f;
-                vertices[i * 2] = direction * (0.72f - width);
-                vertices[i * 2 + 1] = direction * (0.72f + width);
-                uv[i * 2] = new Vector2(t, 0); uv[i * 2 + 1] = new Vector2(t, 1);
-                colors[i * 2] = colors[i * 2 + 1] = Color.white;
-                if (i == segments) continue;
-                int a = i * 2, tri = i * 6;
-                triangles[tri] = a; triangles[tri+1] = a+1; triangles[tri+2] = a+2;
-                triangles[tri+3] = a+1; triangles[tri+4] = a+3; triangles[tri+5] = a+2;
-            }
-            var mesh = new Mesh { name = "SwordCrescent" };
-            mesh.vertices = vertices; mesh.uv = uv; mesh.colors = colors; mesh.triangles = triangles;
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
         private void OnDisable() { if (view != null) view.transform.position = cameraRest; }
         private void OnDestroy()
         {
             if (quad != null) { if (Application.isPlaying) Destroy(quad); else DestroyImmediate(quad); }
-            if (arc != null) { if (Application.isPlaying) Destroy(arc); else DestroyImmediate(arc); }
+            strokes?.Dispose();
         }
     }
 }

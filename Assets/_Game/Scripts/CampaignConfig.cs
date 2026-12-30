@@ -12,6 +12,14 @@ namespace TowerTrials
         public static int GemReward(int stage) => (stage + 1) % 6 == 0 ? 20 : 5;
         public static int DefeatGoldReward(int stage) => 20 + Mathf.Clamp(stage, 0, StageCount - 1) * 4;
         public static string Chapter(int stage) => new[] { "Verdant Reach", "Ashen Heights", "Frostmarch", "The Sunken Citadel" }[Mathf.Clamp(stage / 6, 0, 3)];
+        private static readonly string[] KeepNames =
+        {
+            "The Verdant Keep", "The Hollow Citadel", "The Last Watch", "Thornbridge", "The Briar Gate", "Oakheart Hall",
+            "Ember Pass", "The Charred Steps", "Cinder Quarry", "The Bellows", "Redglass Spire", "The Iron Caldera",
+            "Winter's Edge", "Rimewatch", "The Pale Stair", "Whitepine Hold", "The Frozen Bell", "Crown of Ice",
+            "Low Tide", "The Salt Gate", "Drowned Gardens", "The Lost Archive", "Blackwater Rise", "The Pearl Throne"
+        };
+        public static string KeepName(int stage) => KeepNames[stage];
         public StageDefinition[] stages = CreateStarterStages();
 
         public static StageDefinition[] CreateStarterStages() => Expand(null);
